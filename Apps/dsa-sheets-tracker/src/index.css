@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Theme tokens. Components use semantic Tailwind colours (bg-surface, text-strong, …)
+ * that read these variables, so one set of classes works in both themes.
+ * Values are space-separated RGB channels so Tailwind opacity modifiers work (bg-easy/10).
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg: 248 250 252;
+    --side: 255 255 255;
+    --surface: 255 255 255;
+    --inset: 248 250 252;
+    --line: 226 232 240;
+    --fg: 51 65 85;
+    --strong: 15 23 42;
+    --muted: 100 116 139;
+    --track: 226 232 240;
+    --accent: 67 56 202;
+    --accent-soft: 238 242 255;
+    --accent-line: 199 210 254;
+    --easy: 4 120 87;
+    --medium: 180 83 9;
+    --hard: 190 18 60;
+    --done: 5 150 105;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --bg: 2 6 23;
+    --side: 7 13 29;
+    --surface: 15 23 42;
+    --inset: 11 18 34;
+    --line: 30 41 59;
+    --fg: 203 213 225;
+    --strong: 248 250 252;
+    --muted: 148 163 184;
+    --track: 30 41 59;
+    --accent: 165 180 252;
+    --accent-soft: 26 29 66;
+    --accent-line: 55 48 163;
+    --easy: 52 211 153;
+    --medium: 251 191 36;
+    --hard: 251 113 133;
+    --done: 52 211 153;
+  }
+
+  body {
+    @apply bg-bg text-fg antialiased;
+    font-family:
+      Inter,
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      sans-serif;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-indigo-500 ring-offset-2 ring-offset-bg;
+  }
+}
