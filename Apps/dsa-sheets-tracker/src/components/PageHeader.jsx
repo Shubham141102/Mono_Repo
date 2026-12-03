@@ -1,6 +1,6 @@
 import { Download, Menu, Moon, Shuffle, Sun } from 'lucide-react';
 import { ALL_SHEETS, configFor, sheetFacts } from '../constants/sheets.js';
-import { hrefForSheet } from '../hooks/useSheetRoute.js';
+import { hrefForSheet } from '../hooks/useAppRoute.js';
 
 const ACTION =
   'flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] font-semibold text-fg transition-colors hover:text-strong';

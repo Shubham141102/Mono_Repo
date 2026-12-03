@@ -1,17 +1,15 @@
 import { Fragment, memo } from 'react';
 import { CheckCheck, ChevronRight } from 'lucide-react';
 import { ALL_SHEETS, SHEET, isSectionCollapsed } from '../constants/sheets.js';
-import { platformFor } from '../lib/platform.js';
 import { DifficultyBadge, SheetBadge } from './Badges.jsx';
-import { DoneToggle, NoteEditor, NotesButton, ProblemLink } from './ProblemParts.jsx';
+import { DoneToggle, PlatformLabel, ProblemLink, WorkspaceButton } from './ProblemParts.jsx';
 
 const ProblemRow = memo(function ProblemRow({
   problem,
   showTopic,
-  isNoteOpen,
+  hasWork,
   onToggleDone,
-  onToggleNote,
-  onNoteChange
+  onOpenProblem
 }) {
   return (
     <li className="px-4 py-2.5 sm:pl-[52px] sm:pr-5">
@@ -27,18 +25,11 @@ const ProblemRow = memo(function ProblemRow({
               {problem.topic}
             </span>
           )}
-          <span className="hidden w-[92px] truncate text-right text-xs text-muted sm:inline-block">
-            {platformFor(problem.url)}
-          </span>
+          <PlatformLabel problem={problem} className="hidden w-[92px] text-right sm:inline-block" />
           <DifficultyBadge difficulty={problem.difficulty} />
-          <NotesButton problem={problem} isOpen={isNoteOpen} onToggle={onToggleNote} />
+          <WorkspaceButton problem={problem} hasWork={hasWork} onOpen={onOpenProblem} />
         </div>
       </div>
-      {isNoteOpen && (
-        <div className="mt-2.5 pl-8">
-          <NoteEditor problem={problem} onChange={onNoteChange} />
-        </div>
-      )}
     </li>
   );
 });
@@ -61,10 +52,9 @@ function Section({
   isCollapsed,
   onToggleCollapsed,
   onToggleSection,
-  expandedNotes,
+  writtenUids,
   onToggleDone,
-  onToggleNote,
-  onNoteChange
+  onOpenProblem
 }) {
   const isComplete = section.totalCount > 0 && section.solvedCount === section.totalCount;
   const topics = [...new Set(section.items.map((i) => i.topic))];
@@ -148,10 +138,9 @@ function Section({
                 <ProblemRow
                   problem={problem}
                   showTopic={showTopic}
-                  isNoteOpen={!!expandedNotes[problem.uid]}
+                  hasWork={writtenUids.has(problem.uid)}
                   onToggleDone={onToggleDone}
-                  onToggleNote={onToggleNote}
-                  onNoteChange={onNoteChange}
+                  onOpenProblem={onOpenProblem}
                 />
               </Fragment>
             );

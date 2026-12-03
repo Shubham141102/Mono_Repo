@@ -1,18 +1,23 @@
 import { extractProgress } from './progress.js';
 
-export const EXPORT_VERSION = 3;
+export const EXPORT_VERSION = 4;
 
 /** Prepended to CSV so Excel detects UTF-8. */
 export const UTF8_BOM = String.fromCharCode(0xfeff);
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function buildJsonExport(problems, now = new Date()) {
+/**
+ * Backup envelope. v4 adds `workspaces` ({ [uid]: workspace }); v3 files (progress only)
+ * and older full-list exports are still accepted on import.
+ */
+export function buildJsonExport(problems, { workspaces = {}, now = new Date() } = {}) {
   return {
     app: 'dsa-sheets-dashboard',
     version: EXPORT_VERSION,
     exportedAt: now.toISOString(),
-    progress: extractProgress(problems)
+    progress: extractProgress(problems),
+    workspaces
   };
 }
 

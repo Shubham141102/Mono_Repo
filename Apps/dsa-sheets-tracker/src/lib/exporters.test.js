@@ -31,8 +31,9 @@ const problems = [
 
 describe('buildJsonExport', () => {
   it('produces a versioned envelope that import can read back', () => {
-    const out = buildJsonExport(problems, new Date('2026-01-01T00:00:00Z'));
+    const out = buildJsonExport(problems, { now: new Date('2026-01-01T00:00:00Z') });
     expect(out).toMatchObject({ version: EXPORT_VERSION, exportedAt: '2026-01-01T00:00:00.000Z' });
+    expect(out.workspaces).toEqual({});
     expect(normalizeProgress(JSON.parse(JSON.stringify(out)))).toEqual({
       'x-1': { done: true, notes: '=HYPERLINK("evil")' }
     });
@@ -45,5 +46,12 @@ describe('buildCsv', () => {
     expect(header.startsWith('Sheet,Done')).toBe(true);
     expect(row1).toContain('"Say ""hi"", world"');
     expect(row1).toContain(`"'=HYPERLINK(""evil"")"`);
+  });
+});
+
+describe('buildJsonExport with workspaces', () => {
+  it('includes solution workspaces in the backup', () => {
+    const ws = { 'x-1': { v: 1, approaches: {}, updatedAt: null } };
+    expect(buildJsonExport(problems, { workspaces: ws }).workspaces).toBe(ws);
   });
 });

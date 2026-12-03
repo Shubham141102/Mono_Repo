@@ -1,4 +1,6 @@
-import { CheckCircle2, Circle, ExternalLink, StickyNote } from 'lucide-react';
+import { CheckCircle2, Circle, ExternalLink, NotebookPen } from 'lucide-react';
+import { hrefForProblem } from '../hooks/useAppRoute.js';
+import { platformFor } from '../lib/platform.js';
 
 export function DoneToggle({ problem, onToggle, className = '' }) {
   return (
@@ -18,6 +20,7 @@ export function DoneToggle({ problem, onToggle, className = '' }) {
   );
 }
 
+/** Problem title: opens the problem on its practice site (LeetCode, GFG, …). */
 export function ProblemLink({ problem, truncate = false, className = '' }) {
   return (
     <a
@@ -33,39 +36,43 @@ export function ProblemLink({ problem, truncate = false, className = '' }) {
         className="h-3.5 w-3.5 flex-shrink-0 opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-60"
         aria-hidden="true"
       />
-      <span className="sr-only">(opens in a new tab)</span>
+      <span className="sr-only">(opens on {platformFor(problem.url) || 'its website'})</span>
     </a>
   );
 }
 
-export function NotesButton({ problem, isOpen, onToggle }) {
+/** Plain-text practice platform label, e.g. "LeetCode". */
+export function PlatformLabel({ problem, className = '' }) {
   return (
-    <button
-      type="button"
-      onClick={() => onToggle(problem.uid)}
-      title={problem.notes ? 'View notes' : 'Add notes'}
-      aria-label={`${problem.notes ? 'View' : 'Add'} notes for "${problem.title}"`}
-      aria-expanded={isOpen}
-      className={`flex h-[30px] w-[30px] items-center justify-center rounded-lg border transition-colors ${
-        problem.notes
-          ? 'border-medium/40 bg-medium/10 text-medium'
-          : 'border-line bg-surface text-muted hover:text-strong'
-      }`}
-    >
-      <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
-    </button>
+    <span className={`truncate text-xs text-muted ${className}`}>{platformFor(problem.url)}</span>
   );
 }
 
-export function NoteEditor({ problem, onChange }) {
+const isModifiedClick = (e) => e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+
+/**
+ * Opens the problem's workspace (sketch pad, notes, approaches). Filled when there is
+ * saved work or a note. A real link, so ctrl/middle-click open it in a new tab.
+ */
+export function WorkspaceButton({ problem, hasWork, onOpen }) {
+  const filled = hasWork || Boolean(problem.notes?.trim());
   return (
-    <textarea
-      rows={2}
-      value={problem.notes}
-      onChange={(e) => onChange(problem.uid, e.target.value)}
-      aria-label={`Notes for "${problem.title}"`}
-      placeholder="Approach, time/space complexity, edge cases…"
-      className="w-full rounded-lg border border-line bg-surface p-2.5 text-[13px] text-fg placeholder:text-muted focus:border-indigo-500 focus:outline-none"
-    />
+    <a
+      href={hrefForProblem(problem.uid)}
+      onClick={(e) => {
+        if (!onOpen || isModifiedClick(e)) return;
+        e.preventDefault();
+        onOpen(problem.uid);
+      }}
+      title={filled ? 'Open your workspace (notes, sketch, solutions)' : 'Open workspace'}
+      aria-label={`Open workspace for "${problem.title}"${filled ? ' (has saved work)' : ''}`}
+      className={`flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-lg border transition-colors ${
+        filled
+          ? 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-500'
+          : 'border-line bg-surface text-muted hover:border-indigo-400 hover:text-accent'
+      }`}
+    >
+      <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+    </a>
   );
 }
