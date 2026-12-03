@@ -18,7 +18,10 @@ A React + Vite + Tailwind CSS dashboard for tracking progress across four popula
 - Per-sheet header, overall progress ring, difficulty split and a "Next up" problem
 - Collapsible days/steps/topics with progress bars (A2Z lectures shown as sub-headings), plus Expand all / Collapse all
 - Sortable flat-table view; search, topic, difficulty and status filters
-- Per-problem notes, random unsolved problem picker, practice platform labels
+- Problem names link to the practice site (LeetCode, GFG, …); the workspace button next to the difficulty opens your **workspace** for that problem (filled when it has saved work)
+- **Workspace** (`#/p/<uid>`): a pen-friendly **sketch pad** on the left and **Notes** plus **Brute / Better / Optimal** approaches on the right (idea, syntax-highlighted code in C++/Java/Python/JavaScript, time and space complexity). Auto-saves as you work
+- **Sketch pad:** pressure-sensitive ink (pen tablets), highlighter, **text tool** (click to type labels like `arr[i]` or `T(n) = 2T(n/2) + n`; click to edit, drag to move), stroke eraser that also removes text (and the pen's eraser end / side button), 9 colours (ink, blue, red, green, orange, purple, teal, pink, yellow — each with a light- and dark-mode shade), 3 sizes, undo/redo, **endless paper** that grows to the right and downward (wheel scrolls down, Shift+wheel or a touchpad scrolls sideways, or hold Space / the middle button and drag), dots/grid/blank paper, focus mode. Shortcuts: `P` pen · `H` highlighter · `T` text · `E` eraser · `1–9` colour · `[` `]` size · `Ctrl+Z` / `Ctrl+Y` · `Space`+drag scroll · `F` focus · `Esc` back
+- Random unsolved problem picker
 - JSON backup/restore and CSV export
 - Progress is saved in the browser's `localStorage`; no account or server needed
 - Responsive: the sidebar becomes a slide-out menu on small screens
@@ -53,7 +56,8 @@ src/
   components/           # Presentational components (Sidebar, TopBar, GroupedView, ...)
   hooks/
     useProgress.js      # Problem state + debounced localStorage persistence
-    useSheetRoute.js    # Active sheet <-> URL hash
+    useWorkspace.js     # One problem's workspace: load + debounced auto-save
+    useAppRoute.js      # Hash routes: #/, #/<sheet>, #/p/<problem-uid>
     useTheme.js         # Light/dark theme (system default, remembered choice)
     useToast.js
   lib/
@@ -61,6 +65,9 @@ src/
     selectors.js        # Pure filtering / sorting / grouping / stats
     exporters.js        # JSON + CSV export
     platform.js         # Problem URL -> platform name (LeetCode, GFG, ...)
+    workspace.js        # Workspace data model (pure)
+    sketch.js           # Sketch pad model: endless sheet of vector strokes + text boxes, colours, hit-testing
+    workspaceStore.js   # Workspaces in IndexedDB (idb-keyval)
   constants/sheets.js   # Sheet config and derived counts
   data/problemsData.js  # The problem bank (combines all sheets)
   data/a2zProblems.js   # Striver A2Z sheet (generated, see below)
@@ -79,7 +86,8 @@ Colours are CSS variables defined in `src/index.css` (one set for light, one und
 - **Editing the problem bank:** add or change entries in `src/data/problemsData.js`. Every entry needs a unique, stable `uid` — progress is keyed by it. `src/data/problemsData.test.js` validates uids, sheets, difficulties and URLs.
 - **Updating the A2Z sheet:** run `npm run import:a2z`. It downloads the public sheet from hynts.in, decodes it, and rewrites `src/data/a2zProblems.js`. Review the diff before committing. Uids come from the source's stable ids, so saved progress keeps matching even if problems are reordered.
 - **What's stored:** only user state, as `{ [uid]: { done, notes } }` under the `dsa_progress_v3` key. Problem details always come from the data file, so adding/removing problems never wipes progress. Data from the older v2 format is migrated automatically on first load.
-- **Backups:** _Export JSON_ produces `{ app, version, exportedAt, progress }`. _Import_ accepts that format as well as older full-list exports.
+- **Solution workspaces** live in IndexedDB (database `dsa-sheets-tracker`, store `workspaces`), keyed by problem uid. Empty workspaces are not stored. Drawings are stored as vector strokes in page units, so they stay sharp at any size and are small; they still would not fit in localStorage.
+- **Backups:** _Export_ produces `{ app, version: 4, exportedAt, progress, workspaces }`. _Import_ accepts that format as well as v3 (progress only) and older full-list exports. _Reset progress_ also clears workspaces.
 
 ## Deployment
 

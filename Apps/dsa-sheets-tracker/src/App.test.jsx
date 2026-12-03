@@ -2,10 +2,19 @@
 // tests are fast and deterministic; the real dataset is validated in
 // src/data/problemsData.test.js.
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App.jsx';
 import { INITIAL_PROBLEMS } from './data/problemsData.js';
 import { STORAGE_KEY } from './lib/progress.js';
+import { loadWorkspace, saveWorkspace } from './lib/workspaceStore.js';
+import { emptyWorkspace, updateApproach } from './lib/workspace.js';
+
+// CodeMirror needs real layout APIs that jsdom lacks; a textarea stands in for it here.
+vi.mock('./components/workspace/CodeEditor.jsx', () => ({
+  default: ({ value, onChange, label }) => (
+    <textarea aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+  )
+}));
 
 vi.mock('./data/problemsData.js', () => {
   const make = (sheet, prefix, id, day, topic, difficulty) => ({
@@ -196,5 +205,242 @@ describe('App', () => {
       'Sheets/Striver A2Z'
     );
     expect(screen.getByTitle('Download a JSON backup of your progress')).toBeInTheDocument();
+  });
+
+  describe('solution workspace', () => {
+    const openFromList = async () => {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('Expand LeetCode 150 Day 1'));
+      fireEvent.click(screen.getByLabelText('Open workspace for "lc150 problem 1"'));
+      return screen.findByLabelText('Idea');
+    };
+
+    const drawLine = (canvas, from, to) => {
+      // jsdom has no layout; give the canvas a 1000×700 box so page coordinates map 1:1.
+      canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 700 });
+      fireEvent.pointerDown(canvas, {
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: 1,
+        clientX: from[0],
+        clientY: from[1]
+      });
+      fireEvent.pointerMove(canvas, {
+        pointerId: 1,
+        pointerType: 'mouse',
+        buttons: 1,
+        clientX: to[0],
+        clientY: to[1]
+      });
+      fireEvent.pointerUp(canvas, {
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: 0,
+        clientX: to[0],
+        clientY: to[1]
+      });
+    };
+
+    it('keeps the problem name as a link to the practice site', () => {
+      render(<App />);
+      fireEvent.click(screen.getByLabelText('Expand LeetCode 150 Day 1'));
+      const list = screen.getByRole('region', { name: 'Problems grouped by section' });
+      const link = within(list).getByText('lc150 problem 1').closest('a');
+      expect(link).toHaveAttribute('href', 'https://example.com/lc150/1');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(within(list).queryByPlaceholderText(/Approach, time\/space/)).not.toBeInTheDocument();
+    });
+
+    it('opens from the workspace button, auto-saves, and returns to the list', async () => {
+      const idea = await openFromList();
+      expect(window.location.hash).toBe('#/p/lc150-1');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('lc150 problem 1');
+      expect(screen.getByRole('tab', { name: /Optimal/ })).toHaveAttribute('aria-selected', 'true');
+
+      fireEvent.change(idea, { target: { value: 'use a hash set' } });
+      fireEvent.change(screen.getByPlaceholderText('e.g. O(n log n)'), {
+        target: { value: 'O(n)' }
+      });
+      await waitFor(async () => {
+        const ws = await loadWorkspace('lc150-1');
+        expect(ws.approaches.optimal).toMatchObject({ idea: 'use a hash set', time: 'O(n)' });
+      });
+
+      fireEvent.click(screen.getByLabelText('Back to LeetCode 150'));
+      await waitFor(() =>
+        expect(screen.queryByRole('tablist', { name: 'Approach' })).not.toBeInTheDocument()
+      );
+      // Came back to the same list, with the section still expanded.
+      expect(screen.getByLabelText('Collapse LeetCode 150 Day 1')).toBeInTheDocument();
+    });
+
+    it('loads saved work on a direct link and opens the most advanced approach', async () => {
+      await saveWorkspace(
+        'lc150-2',
+        updateApproach(emptyWorkspace(), 'better', 'idea', 'sort then scan')
+      );
+      window.location.hash = '#/p/lc150-2';
+      render(<App />);
+      expect(await screen.findByDisplayValue('sort then scan')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Better/ })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: /Better/ })).toHaveTextContent('(written)');
+      expect(screen.getByRole('tab', { name: /Brute/ })).toHaveTextContent('(empty)');
+    });
+
+    it('switches approaches with tabs and edits code per approach', async () => {
+      await openFromList();
+      fireEvent.click(screen.getByRole('tab', { name: /Brute/ }));
+      const code = await screen.findByLabelText('Code for the brute force approach');
+      fireEvent.change(code, { target: { value: 'for i, for j' } });
+      expect(screen.getByRole('tab', { name: /Brute/ })).toHaveTextContent('(written)');
+      fireEvent.click(screen.getByRole('tab', { name: /Optimal/ }));
+      expect(await screen.findByLabelText('Code for the optimal approach')).toHaveValue('');
+    });
+
+    it('marks the problem solved from the workspace', async () => {
+      await openFromList();
+      fireEvent.click(screen.getByRole('button', { name: 'Mark solved' }));
+      expect(screen.getByRole('button', { name: 'Solved' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+      expect(screen.getByText(solvedLabel(1))).toBeInTheDocument();
+    });
+
+    it('shows a not-found page for unknown problem links', () => {
+      window.location.hash = '#/p/does-not-exist';
+      render(<App />);
+      expect(screen.getByRole('heading', { name: 'Problem not found' })).toBeInTheDocument();
+    });
+
+    it('edits the problem notes from the workspace and fills the list button', async () => {
+      await openFromList();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Notes' }), {
+        target: { value: 'watch duplicates' }
+      });
+      fireEvent.click(screen.getByLabelText('Back to LeetCode 150'));
+      await waitFor(() =>
+        expect(
+          screen.getByLabelText('Open workspace for "lc150 problem 1" (has saved work)')
+        ).toBeInTheDocument()
+      );
+      fireEvent.change(screen.getByLabelText('Search problems'), {
+        target: { value: 'duplicates' }
+      });
+      const list = screen.getByRole('region', { name: 'Problems grouped by section' });
+      expect(within(list).getByText('lc150 problem 1')).toBeInTheDocument();
+    });
+
+    it('draws on the sketch pad, undoes, redoes and saves the drawing', async () => {
+      await openFromList();
+      const canvas = screen.getByRole('img', { name: /Sketch, 0 strokes/ });
+      drawLine(canvas, [100, 100], [300, 200]);
+      expect(screen.getByRole('img', { name: /, 1 stroke\./ })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByLabelText('Undo'));
+      expect(screen.getByRole('img', { name: /0 strokes/ })).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('Redo'));
+      expect(screen.getByRole('img', { name: /, 1 stroke\./ })).toBeInTheDocument();
+
+      await waitFor(async () => {
+        const ws = await loadWorkspace('lc150-1');
+        expect(ws.sketch.strokes).toHaveLength(1);
+        expect(ws.sketch.strokes[0].points[0]).toEqual([100, 100, 0.5]);
+      });
+    });
+
+    it('erases strokes and supports keyboard shortcuts on endless paper', async () => {
+      await openFromList();
+      const canvas = screen.getByRole('img', { name: /Sketch, 0 strokes/ });
+      drawLine(canvas, [100, 100], [300, 100]);
+
+      fireEvent.keyDown(document, { key: 'e' });
+      expect(screen.getByLabelText('Eraser')).toHaveAttribute('aria-pressed', 'true');
+      drawLine(canvas, [200, 102], [200, 103]);
+      expect(screen.getByRole('img', { name: /0 strokes/ })).toBeInTheDocument();
+
+      fireEvent.keyDown(document, { key: 'p' });
+      expect(screen.getByLabelText('Pen')).toHaveAttribute('aria-pressed', 'true');
+
+      // Endless paper: drawing anywhere just works, no pages to manage.
+      drawLine(canvas, [100, 650], [400, 690]);
+      expect(screen.getByRole('img', { name: /, 1 stroke\./ })).toBeInTheDocument();
+      expect(screen.queryByLabelText('Add page')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Scroll to start')).toBeInTheDocument();
+    });
+
+    it('opens focus mode with F and leaves it with Esc before leaving the workspace', async () => {
+      await openFromList();
+      fireEvent.keyDown(document, { key: 'f' });
+      expect(screen.getByLabelText('Exit focus mode')).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.getByLabelText('Focus mode')).toBeInTheDocument();
+      expect(screen.getByRole('tablist', { name: 'Approach' })).toBeInTheDocument();
+    });
+
+    it('types text on the sheet with the text tool, edits, erases and saves it', async () => {
+      await openFromList();
+      const canvas = screen.getByRole('img', { name: /Sketch, 0 strokes/ });
+      canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 700 });
+      const click = (x, y) => {
+        fireEvent.pointerDown(canvas, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: 1,
+          clientX: x,
+          clientY: y
+        });
+        fireEvent.pointerUp(canvas, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          clientX: x,
+          clientY: y
+        });
+      };
+
+      fireEvent.keyDown(document, { key: 't' });
+      expect(screen.getByLabelText('Text')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByLabelText('Teal colour'));
+
+      click(200, 150);
+      const editor = screen.getByLabelText('Text on the sketch (Esc to finish)');
+      fireEvent.change(editor, { target: { value: 'i → j' } });
+      fireEvent.keyDown(editor, { key: 'Escape' });
+      // Esc finishes the text box; it does not leave the workspace.
+      expect(screen.queryByLabelText('Text on the sketch (Esc to finish)')).not.toBeInTheDocument();
+      expect(screen.getByRole('tablist', { name: 'Approach' })).toBeInTheDocument();
+      expect(canvas).toHaveAccessibleName(/0 strokes, 1 text box\./);
+
+      // Clicking the text again edits it.
+      click(205, 150);
+      expect(screen.getByLabelText('Text on the sketch (Esc to finish)')).toHaveValue('i → j');
+      fireEvent.keyDown(screen.getByLabelText('Text on the sketch (Esc to finish)'), {
+        key: 'Escape'
+      });
+
+      await waitFor(async () => {
+        const ws = await loadWorkspace('lc150-1');
+        expect(ws.sketch.texts).toHaveLength(1);
+        expect(ws.sketch.texts[0]).toMatchObject({ text: 'i → j', color: 'teal' });
+      });
+
+      // The eraser removes the whole text box; undo brings it back.
+      fireEvent.keyDown(document, { key: 'e' });
+      click(205, 150);
+      expect(canvas).toHaveAccessibleName(/Sketch, 0 strokes\./);
+      fireEvent.click(screen.getByLabelText('Undo'));
+      expect(canvas).toHaveAccessibleName(/1 text box/);
+    });
+
+    it('offers nine colours with number-key shortcuts', async () => {
+      await openFromList();
+      const colours = within(screen.getByRole('group', { name: 'Colour' })).getAllByRole('button');
+      expect(colours).toHaveLength(9);
+      fireEvent.keyDown(document, { key: '9' });
+      expect(screen.getByLabelText('Yellow colour')).toHaveAttribute('aria-pressed', 'true');
+    });
   });
 });

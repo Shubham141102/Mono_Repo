@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ALL_SHEETS, SHEET, configFor } from './constants/sheets.js';
 import { useProgress } from './hooks/useProgress.js';
-import { useSheetRoute } from './hooks/useSheetRoute.js';
+import { useAppRoute } from './hooks/useAppRoute.js';
 import { useTheme } from './hooks/useTheme.js';
+import { useWorkspaceIndex } from './hooks/useWorkspaceIndex.js';
 import { useToast } from './hooks/useToast.js';
+import { INITIAL_PROBLEMS } from './data/problemsData.js';
 import { normalizeProgress } from './lib/progress.js';
+import { clearAllWorkspaces, importWorkspaces, loadAllWorkspaces } from './lib/workspaceStore.js';
 import { UTF8_BOM, buildCsv, buildJsonExport, downloadFile } from './lib/exporters.js';
 import {
   DEFAULT_FILTERS,
@@ -28,22 +31,33 @@ import EmptyState from './components/EmptyState.jsx';
 import RandomProblemModal from './components/RandomProblemModal.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import Toast from './components/Toast.jsx';
+import WorkspacePage from './components/workspace/WorkspacePage.jsx';
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const SHEET_BY_UID = new Map(INITIAL_PROBLEMS.map((p) => [p.uid, p.sheet]));
+const sheetOfProblem = (uid) => SHEET_BY_UID.get(uid);
 
 export default function App() {
   const { problems, toggleDone, setDone, setSectionDone, updateNote, importProgress, resetAll } =
     useProgress();
   const { message: toastMessage, showToast } = useToast();
   const { theme, toggleTheme } = useTheme();
-  const [activeSheet, navigate] = useSheetRoute();
+  const { writtenUids, setWritten, reloadWritten } = useWorkspaceIndex();
+  const {
+    sheet: activeSheet,
+    problemUid,
+    navigate,
+    openProblem: openProblemRoute,
+    closeProblem
+  } = useAppRoute(sheetOfProblem);
+  const openProblem = problemUid ? problems.find((p) => p.uid === problemUid) : null;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [viewMode, setViewMode] = useState('grouped');
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [showRestDays, setShowRestDays] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState({});
-  const [expandedNotes, setExpandedNotes] = useState({});
   const [sortConfig, setSortConfig] = useState({ key: 'id', direction: 'asc' });
   const [randomProblem, setRandomProblem] = useState(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -64,6 +78,22 @@ export default function App() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [sidebarOpen]);
+
+  // Remember the list's scroll position while a workspace is open and restore it on return.
+  const listScrollRef = useRef(0);
+  const handleOpenProblem = useCallback(
+    (uid) => {
+      listScrollRef.current = window.scrollY;
+      openProblemRoute(uid);
+      window.scrollTo?.({ top: 0 });
+    },
+    [openProblemRoute]
+  );
+  const wasInWorkspaceRef = useRef(Boolean(problemUid));
+  useLayoutEffect(() => {
+    if (wasInWorkspaceRef.current && !problemUid) window.scrollTo?.({ top: listScrollRef.current });
+    wasInWorkspaceRef.current = Boolean(problemUid);
+  }, [problemUid]);
 
   // ---- Derived data ----
   const sheetProblems = useMemo(() => scopeToSheet(problems, activeSheet), [problems, activeSheet]);
@@ -103,10 +133,6 @@ export default function App() {
   const changeFilter = (key, value) => setFilters((f) => ({ ...f, [key]: value }));
   const clearFilters = () => setFilters(DEFAULT_FILTERS);
 
-  const toggleNote = useCallback(
-    (uid) => setExpandedNotes((prev) => ({ ...prev, [uid]: !prev[uid] })),
-    []
-  );
   const toggleCollapsed = useCallback(
     (key, collapsed) => setCollapsedGroups((prev) => ({ ...prev, [key]: collapsed })),
     []
@@ -142,9 +168,23 @@ export default function App() {
     showToast(`Solved ${problem.title}!`);
   };
 
-  const exportJson = () => {
-    downloadFile(JSON.stringify(buildJsonExport(problems), null, 2), 'application/json', 'json');
-    showToast('Exported all sheets progress as JSON');
+  const exportJson = async () => {
+    let workspaces = {};
+    let workspacesFailed = false;
+    try {
+      workspaces = await loadAllWorkspaces();
+    } catch (e) {
+      console.error('Could not read workspaces for backup:', e);
+      workspacesFailed = true;
+    }
+    const payload = buildJsonExport(problems, { workspaces });
+    downloadFile(JSON.stringify(payload, null, 2), 'application/json', 'json');
+    const count = Object.keys(workspaces).length;
+    showToast(
+      workspacesFailed
+        ? 'Backup saved without solutions: browser storage is unavailable'
+        : `Exported progress${count ? ` and ${count} solution workspace${count === 1 ? '' : 's'}` : ''}`
+    );
   };
 
   const exportCsv = () => {
@@ -155,7 +195,8 @@ export default function App() {
 
   const importFile = async (file) => {
     try {
-      const progress = normalizeProgress(JSON.parse(await file.text()));
+      const data = JSON.parse(await file.text());
+      const progress = normalizeProgress(data);
       if (!progress) {
         showToast('Invalid backup file format.');
         return;
@@ -165,9 +206,19 @@ export default function App() {
         showToast('No problems in this file match the current sheets.');
         return;
       }
+      let solutions = 0;
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.workspaces) {
+        try {
+          solutions = await importWorkspaces(data.workspaces);
+          await reloadWritten();
+        } catch (e) {
+          console.error('Could not import workspaces:', e);
+        }
+      }
       const { matched, skipped } = result;
       showToast(
         `Imported progress for ${matched} problem${matched === 1 ? '' : 's'}` +
+          (solutions ? ` and ${solutions} solution workspace${solutions === 1 ? '' : 's'}` : '') +
           (skipped > 0 ? ` (${skipped} unknown skipped)` : '')
       );
     } catch {
@@ -177,6 +228,9 @@ export default function App() {
 
   const confirmReset = () => {
     resetAll();
+    clearAllWorkspaces()
+      .catch((e) => console.error('Could not clear workspaces:', e))
+      .finally(reloadWritten);
     setConfirmingReset(false);
     showToast('All sheets reset to 0%');
   };
@@ -199,7 +253,7 @@ export default function App() {
       {confirmingReset && (
         <ConfirmDialog
           title="Reset all progress?"
-          message="This clears solved status and notes across all sheets. Export a backup first if you might want it back."
+          message="This clears solved status, notes and every written solution across all sheets. Export a backup first if you might want it back."
           confirmLabel="Reset everything"
           onConfirm={confirmReset}
           onCancel={() => setConfirmingReset(false)}
@@ -218,70 +272,98 @@ export default function App() {
         onReset={() => setConfirmingReset(true)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <PageHeader
-          sheet={activeSheet}
-          onNavigate={goToSheet}
-          onOpenMenu={() => setSidebarOpen(true)}
-          onRandom={pickRandom}
-          onExport={exportJson}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-        />
-
-        <main className="mx-auto flex w-full max-w-[1320px] flex-col gap-6 px-4 pb-16 pt-6 sm:px-8">
-          <StatsCards stats={stats} activeSheet={activeSheet} onMarkDone={markSolved} />
-
-          <FilterBar
-            filters={filters}
-            onFilterChange={changeFilter}
-            onClearFilters={clearFilters}
-            filtersActive={filtersActive}
-            topics={topics}
-            diffStats={stats.diffStats}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            sectionNoun={sectionNoun}
-            onExpandAll={() => setAllCollapsed(false)}
-            onCollapseAll={() => setAllCollapsed(true)}
-            shownCount={filteredProblems.length}
-            totalCount={sheetProblems.length}
-            showRestDaysToggle={
-              viewMode === 'grouped' && activeSheet === SHEET.LC150 && !filtersActive
-            }
-            showRestDays={showRestDays}
-            onShowRestDaysChange={setShowRestDays}
+      {problemUid ? (
+        openProblem ? (
+          <WorkspacePage
+            key={openProblem.uid}
+            problem={openProblem}
+            onBack={closeProblem}
+            onToggleDone={toggleDone}
+            onNotesChange={updateNote}
+            onContentChange={setWritten}
+            onOpenMenu={() => setSidebarOpen(true)}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
+            <h1 className="font-display text-xl font-bold text-strong">Problem not found</h1>
+            <p className="text-sm text-muted">
+              This link points to a problem that is not in any sheet.
+            </p>
+            <button
+              type="button"
+              onClick={() => goToSheet(activeSheet)}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+            >
+              Back to the list
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="flex min-w-0 flex-1 flex-col">
+          <PageHeader
+            sheet={activeSheet}
+            onNavigate={goToSheet}
+            onOpenMenu={() => setSidebarOpen(true)}
+            onRandom={pickRandom}
+            onExport={exportJson}
+            theme={theme}
+            onToggleTheme={toggleTheme}
           />
 
-          {filteredProblems.length === 0 ? (
-            <EmptyState onReset={clearFilters} />
-          ) : viewMode === 'grouped' ? (
-            <GroupedView
-              sections={sections}
-              activeSheet={activeSheet}
-              collapsedGroups={collapsedGroups}
+          <main className="mx-auto flex w-full max-w-[1320px] flex-col gap-6 px-4 pb-16 pt-6 sm:px-8">
+            <StatsCards stats={stats} activeSheet={activeSheet} onMarkDone={markSolved} />
+
+            <FilterBar
+              filters={filters}
+              onFilterChange={changeFilter}
+              onClearFilters={clearFilters}
               filtersActive={filtersActive}
-              onToggleCollapsed={toggleCollapsed}
-              onToggleSection={toggleSection}
-              expandedNotes={expandedNotes}
-              onToggleDone={toggleDone}
-              onToggleNote={toggleNote}
-              onNoteChange={updateNote}
+              topics={topics}
+              diffStats={stats.diffStats}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              sectionNoun={sectionNoun}
+              onExpandAll={() => setAllCollapsed(false)}
+              onCollapseAll={() => setAllCollapsed(true)}
+              shownCount={filteredProblems.length}
+              totalCount={sheetProblems.length}
+              showRestDaysToggle={
+                viewMode === 'grouped' && activeSheet === SHEET.LC150 && !filtersActive
+              }
+              showRestDays={showRestDays}
+              onShowRestDaysChange={setShowRestDays}
             />
-          ) : (
-            <ProblemTable
-              problems={tableProblems}
-              showSheet={activeSheet === ALL_SHEETS}
-              sortConfig={sortConfig}
-              onSort={handleSort}
-              expandedNotes={expandedNotes}
-              onToggleDone={toggleDone}
-              onToggleNote={toggleNote}
-              onNoteChange={updateNote}
-            />
-          )}
-        </main>
-      </div>
+
+            {filteredProblems.length === 0 ? (
+              <EmptyState onReset={clearFilters} />
+            ) : viewMode === 'grouped' ? (
+              <GroupedView
+                sections={sections}
+                activeSheet={activeSheet}
+                collapsedGroups={collapsedGroups}
+                filtersActive={filtersActive}
+                onToggleCollapsed={toggleCollapsed}
+                onToggleSection={toggleSection}
+                writtenUids={writtenUids}
+                onToggleDone={toggleDone}
+                onOpenProblem={handleOpenProblem}
+              />
+            ) : (
+              <ProblemTable
+                problems={tableProblems}
+                showSheet={activeSheet === ALL_SHEETS}
+                sortConfig={sortConfig}
+                onSort={handleSort}
+                writtenUids={writtenUids}
+                onToggleDone={toggleDone}
+                onOpenProblem={handleOpenProblem}
+              />
+            )}
+          </main>
+        </div>
+      )}
     </div>
   );
 }
