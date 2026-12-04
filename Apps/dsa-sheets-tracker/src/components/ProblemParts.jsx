@@ -1,6 +1,7 @@
 import { CheckCircle2, Circle, ExternalLink, NotebookPen } from 'lucide-react';
 import { hrefForProblem } from '../hooks/useAppRoute.js';
 import { platformFor } from '../lib/platform.js';
+import { problemHasWork } from '../lib/selectors.js';
 
 export function DoneToggle({ problem, onToggle, className = '' }) {
   return (
@@ -55,7 +56,7 @@ const isModifiedClick = (e) => e.button !== 0 || e.metaKey || e.ctrlKey || e.shi
  * saved work or a note. A real link, so ctrl/middle-click open it in a new tab.
  */
 export function WorkspaceButton({ problem, hasWork, onOpen }) {
-  const filled = hasWork || Boolean(problem.notes?.trim());
+  const filled = hasWork || problemHasWork(problem);
   return (
     <a
       href={hrefForProblem(problem.uid)}

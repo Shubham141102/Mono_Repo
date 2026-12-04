@@ -102,8 +102,8 @@ export default function App() {
   const stats = useMemo(() => computeStats(sheetProblems), [sheetProblems]);
   const filtersActive = hasActiveFilters(filters);
   const filteredProblems = useMemo(
-    () => filterProblems(sheetProblems, filters),
-    [sheetProblems, filters]
+    () => filterProblems(sheetProblems, filters, writtenUids),
+    [sheetProblems, filters, writtenUids]
   );
   const tableProblems = useMemo(
     () => (viewMode === 'table' ? sortProblems(filteredProblems, sortConfig) : []),

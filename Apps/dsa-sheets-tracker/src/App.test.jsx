@@ -442,5 +442,24 @@ describe('App', () => {
       fireEvent.keyDown(document, { key: '9' });
       expect(screen.getByLabelText('Yellow colour')).toHaveAttribute('aria-pressed', 'true');
     });
+
+    it('filters the list to problems with saved work', async () => {
+      await openFromList();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Notes' }), {
+        target: { value: 'two pointers' }
+      });
+      fireEvent.click(screen.getByLabelText('Back to LeetCode 150'));
+      await waitFor(() =>
+        expect(screen.queryByRole('tablist', { name: 'Approach' })).not.toBeInTheDocument()
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Has work' }));
+      const list = screen.getByRole('region', { name: 'Problems grouped by section' });
+      expect(within(list).getByText('lc150 problem 1')).toBeInTheDocument();
+      expect(within(list).queryByText('lc150 problem 2')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Has work' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      );
+    });
   });
 });
