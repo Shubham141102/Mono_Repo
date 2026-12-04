@@ -1,4 +1,13 @@
-import { ChevronsDownUp, ChevronsUpDown, Coffee, Rows3, Search, Table2, X } from 'lucide-react';
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Coffee,
+  NotebookPen,
+  Rows3,
+  Search,
+  Table2,
+  X
+} from 'lucide-react';
 import { DIFFICULTIES, LC150_REST_DAYS, STATUS_FILTERS } from '../constants/sheets.js';
 
 const CONTROL =
@@ -116,6 +125,21 @@ export default function FilterBar({
           </Segment>
         ))}
       </div>
+
+      <button
+        type="button"
+        onClick={() => onFilterChange('withWork', !filters.withWork)}
+        aria-pressed={Boolean(filters.withWork)}
+        title="Show only problems with notes, a sketch or a written solution"
+        className={`flex h-[38px] flex-shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium transition-colors ${
+          filters.withWork
+            ? 'border-indigo-500 bg-indigo-600 text-white'
+            : 'border-line bg-surface text-fg hover:text-strong'
+        }`}
+      >
+        <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+        Has work
+      </button>
 
       {filtersActive && (
         <button

@@ -8,6 +8,7 @@ import {
   filterProblems,
   hasActiveFilters,
   pickRandomUnsolved,
+  problemHasWork,
   sortProblems
 } from './selectors.js';
 
@@ -81,10 +82,20 @@ describe('filterProblems', () => {
     expect(run({ topic: 'Arrays', status: 'Unsolved' })).toHaveLength(1);
   });
 
+  it('filters to problems with saved work (notes or a workspace)', () => {
+    const written = new Set([problems[2].uid]);
+    const out = filterProblems(problems, { ...DEFAULT_FILTERS, withWork: true }, written);
+    // problems[1] has a note, problems[2] has a saved workspace.
+    expect(out.map((p) => p.uid)).toEqual([problems[1].uid, problems[2].uid]);
+    expect(problemHasWork(problems[0], written)).toBe(false);
+    expect(problemHasWork({ ...problems[0], notes: '   ' }, written)).toBe(false);
+  });
+
   it('reports when filters are active', () => {
     expect(hasActiveFilters(DEFAULT_FILTERS)).toBe(false);
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, query: '  ' })).toBe(false);
     expect(hasActiveFilters({ ...DEFAULT_FILTERS, status: 'Solved' })).toBe(true);
+    expect(hasActiveFilters({ ...DEFAULT_FILTERS, withWork: true })).toBe(true);
   });
 });
 

@@ -13,7 +13,9 @@ export const DEFAULT_FILTERS = Object.freeze({
   query: '',
   topic: 'All',
   difficulty: 'All',
-  status: 'All'
+  status: 'All',
+  /** Only problems with saved work (notes, sketch or solutions). */
+  withWork: false
 });
 
 const sectionKey = (p) => `${p.sheet}::${p.day}`;
@@ -100,11 +102,17 @@ export function hasActiveFilters(filters) {
     filters.query.trim() !== '' ||
     filters.topic !== DEFAULT_FILTERS.topic ||
     filters.difficulty !== DEFAULT_FILTERS.difficulty ||
-    filters.status !== DEFAULT_FILTERS.status
+    filters.status !== DEFAULT_FILTERS.status ||
+    Boolean(filters.withWork)
   );
 }
 
-export function filterProblems(problems, filters) {
+/** A problem has saved work if it has a note or a saved workspace (same rule as its list button). */
+export function problemHasWork(problem, writtenUids) {
+  return Boolean(problem.notes?.trim()) || Boolean(writtenUids?.has(problem.uid));
+}
+
+export function filterProblems(problems, filters, writtenUids = new Set()) {
   const q = filters.query.trim().toLowerCase();
   return problems.filter((p) => {
     const matchesSearch =
@@ -121,6 +129,7 @@ export function filterProblems(problems, filters) {
       matchesSearch &&
       (filters.topic === 'All' || p.topic === filters.topic) &&
       (filters.difficulty === 'All' || p.difficulty === filters.difficulty) &&
+      (!filters.withWork || problemHasWork(p, writtenUids)) &&
       (filters.status === 'All' ||
         (filters.status === 'Solved' && p.done) ||
         (filters.status === 'Unsolved' && !p.done))
