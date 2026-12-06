@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { listWorkspaceUids } from '../lib/workspaceStore.js';
 
 /**
- * Set of problem uids that have a saved workspace, so list rows can show a filled
+ * Set of problem uids (for the current account) that have a saved workspace, so list rows can show a filled
  * workspace button without loading every workspace.
  */
-export function useWorkspaceIndex() {
+export function useWorkspaceIndex(accountId = null) {
   const [writtenUids, setWrittenUids] = useState(() => new Set());
 
   const reloadWritten = useCallback(async () => {
@@ -26,7 +26,8 @@ export function useWorkspaceIndex() {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // Reload when the signed-in account changes (each account has its own workspaces).
+  }, [accountId]);
 
   /** Called by an open workspace whenever it gains or loses content. */
   const setWritten = useCallback((uid, hasContent) => {

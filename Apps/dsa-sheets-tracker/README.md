@@ -21,6 +21,7 @@ A React + Vite + Tailwind CSS dashboard for tracking progress across four popula
 - Problem names link to the practice site (LeetCode, GFG, …); the workspace button next to the difficulty opens your **workspace** for that problem (filled when it has saved work)
 - **Workspace** (`#/p/<uid>`): a pen-friendly **sketch pad** on the left and **Notes** plus **Brute / Better / Optimal** approaches on the right (idea, syntax-highlighted code in C++/Java/Python/JavaScript, time and space complexity). Auto-saves as you work
 - **Sketch pad:** pressure-sensitive ink (pen tablets), highlighter, **text tool** (click to type labels like `arr[i]` or `T(n) = 2T(n/2) + n`; click to edit, drag to move), stroke eraser that also removes text (and the pen's eraser end / side button), 9 colours (ink, blue, red, green, orange, purple, teal, pink, yellow — each with a light- and dark-mode shade), 3 sizes, undo/redo, **endless paper** that grows to the right and downward (wheel scrolls down, Shift+wheel or a touchpad scrolls sideways, or hold Space / the middle button and drag), dots/grid/blank paper, focus mode. Shortcuts: `P` pen · `H` highlighter · `T` text · `E` eraser · `1–9` colour · `[` `]` size · `Ctrl+Z` / `Ctrl+Y` · `Space`+drag scroll · `F` focus · `Esc` back
+- **Accounts (optional):** sign in with Google, GitHub or an email link to save everything to your account and sync it across devices; each user's data is private to them. Without signing in, everything works and stays in the browser
 - Random unsolved problem picker
 - JSON backup/restore and CSV export
 - Progress is saved in the browser's `localStorage`; no account or server needed
@@ -58,6 +59,9 @@ src/
     useProgress.js      # Problem state + debounced localStorage persistence
     useWorkspace.js     # One problem's workspace: load + debounced auto-save
     useAppRoute.js      # Hash routes: #/, #/<sheet>, #/p/<problem-uid>
+    useAuth.js          # Supabase session, sign-in / sign-out
+    useAccount.js       # Guest → account migration, sync start, safe sign-out
+    useCloudSync.js     # Two-way sync of progress and workspaces
     useTheme.js         # Light/dark theme (system default, remembered choice)
     useToast.js
   lib/
@@ -67,10 +71,16 @@ src/
     platform.js         # Problem URL -> platform name (LeetCode, GFG, ...)
     workspace.js        # Workspace data model (pure)
     sketch.js           # Sketch pad model: endless sheet of vector strokes + text boxes, colours, hit-testing
-    workspaceStore.js   # Workspaces in IndexedDB (idb-keyval)
+    workspaceStore.js   # Workspaces in IndexedDB (idb-keyval), one database per account
+    supabaseClient.js   # Lazily loaded Supabase client (only when configured)
+    cloud.js            # Database calls (progress, workspaces)
+    sync.js             # Pure merge / sync decisions
   constants/sheets.js   # Sheet config and derived counts
   data/problemsData.js  # The problem bank (combines all sheets)
   data/a2zProblems.js   # Striver A2Z sheet (generated, see below)
+  components/auth/      # Sign-in dialog, sidebar account panel
+supabase/
+  schema.sql            # Tables + row-level security for accounts and sync
 scripts/
   import-a2z.mjs        # Regenerates the A2Z data from its public source
 ```
@@ -89,9 +99,50 @@ Colours are CSS variables defined in `src/index.css` (one set for light, one und
 - **Solution workspaces** live in IndexedDB (database `dsa-sheets-tracker`, store `workspaces`), keyed by problem uid. Empty workspaces are not stored. Drawings are stored as vector strokes in page units, so they stay sharp at any size and are small; they still would not fit in localStorage.
 - **Backups:** _Export_ produces `{ app, version: 4, exportedAt, progress, workspaces }`. _Import_ accepts that format as well as v3 (progress only) and older full-list exports. _Reset progress_ also clears workspaces.
 
+## Accounts and sync (Supabase)
+
+Sign-in and sync are optional. With no configuration the app runs in **guest mode**
+exactly as before: data stays in the browser. To let people sign in and keep their data:
+
+1. **Create a project** at [supabase.com](https://supabase.com) (the free tier is enough).
+2. **Create the tables:** Supabase → _SQL Editor_ → paste and run [`supabase/schema.sql`](supabase/schema.sql).
+   It creates `progress` and `workspaces` with **row-level security**, so each user can only
+   read and write their own rows.
+3. **Allow your URLs:** _Authentication → URL Configuration_. Set _Site URL_ to your deployed
+   site and add `http://localhost:5173` (and the deployed URL) to _Redirect URLs_.
+4. **Turn on sign-in methods** under _Authentication → Providers_:
+   - **Email** is on by default (magic links; no passwords).
+   - **Google:** create an OAuth client in Google Cloud Console; authorised redirect URI
+     `https://<your-project>.supabase.co/auth/v1/callback`. Paste its ID and secret into Supabase.
+   - **GitHub:** _Settings → Developer settings → OAuth Apps_, same callback URL.
+5. **Configure the app:** copy `.env.example` to `.env.local` and fill in the project URL and
+   the **anon / publishable** key from _Project Settings → API_. Restart `npm run dev`.
+   `VITE_AUTH_PROVIDERS` controls which buttons appear.
+
+**Security:** the anon/publishable key is designed to be public; row-level security is what
+protects the data. Never put the `service_role` / secret key in the app or in git.
+
+**How sync works**
+
+- Signed-in users get their own local copy (separate `localStorage` key and IndexedDB database),
+  so people sharing a browser never see each other's data.
+- Everything syncs in the background: on sign-in, when the tab regains focus, when the
+  connection returns, every few minutes, and shortly after each change. It keeps working
+  offline and catches up later.
+- Conflicts are resolved per problem: the most recent change wins. Clearing a problem is
+  recorded (as a "tombstone") so it clears on other devices too.
+- The first time someone signs in on a browser that has guest work, they're asked whether to
+  move it into their account (nothing already in the account is overwritten).
+- Signing out uploads pending changes first.
+
 ## Deployment
 
 `npm run build` outputs a static site in `dist/` that can be hosted on any static host (Vercel, Netlify, GitHub Pages, Cloudflare Pages). For GitHub Pages under a sub-path, set `base` in `vite.config.js`.
+
+**Vercel (recommended for sharing with others):** import the `Mono_Repo` repository, set
+_Root Directory_ to `Apps/dsa-sheets-tracker` (framework preset: Vite), and add the same
+`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_AUTH_PROVIDERS` environment variables.
+Then add the Vercel URL to Supabase's _Site URL_ / _Redirect URLs_ (step 3 above).
 
 ## CI
 

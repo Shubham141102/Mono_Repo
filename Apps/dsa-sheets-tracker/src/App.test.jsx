@@ -73,7 +73,8 @@ describe('App', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    expect(saved).toEqual({ [firstProblem.uid]: { done: true, notes: '' } });
+    expect(saved[firstProblem.uid]).toMatchObject({ done: true, notes: '' });
+    expect(saved[firstProblem.uid].t).toBeGreaterThan(0);
   });
 
   it('restores progress saved by a previous session', () => {
@@ -95,7 +96,7 @@ describe('App', () => {
     expect(screen.queryByText('No matching problems found')).not.toBeInTheDocument();
   });
 
-  it('asks for confirmation before resetting, and Escape cancels', () => {
+  it('asks for confirmation before resetting, and Escape cancels', async () => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ [firstProblem.uid]: { done: true, notes: '' } })
@@ -111,7 +112,11 @@ describe('App', () => {
     fireEvent.click(screen.getByLabelText('Reset all progress'));
     fireEvent.click(screen.getByText('Reset everything'));
     expect(screen.getByText(solvedLabel(0))).toBeInTheDocument();
-    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    // Cleared entries are kept as tombstones (so a reset can sync), but nothing is solved.
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      expect(Object.values(stored).every((e) => !e.done && !e.notes)).toBe(true);
+    });
   });
 
   it('opens the random problem modal and marks the pick solved', () => {

@@ -6,7 +6,9 @@ import {
   isWorkspaceStorageAvailable,
   loadAllWorkspaces,
   loadWorkspace,
-  saveWorkspace
+  saveWorkspace,
+  setWorkspaceNamespace,
+  setWorkspaceSink
 } from './workspaceStore.js';
 
 const written = (idea) => updateApproach(emptyWorkspace(), 'optimal', 'idea', idea);
@@ -49,5 +51,35 @@ describe('workspace store (IndexedDB)', () => {
   it('ignores invalid import payloads', async () => {
     expect(await importWorkspaces(null)).toBe(0);
     expect(await importWorkspaces([1, 2])).toBe(0);
+  });
+});
+
+describe('accounts and sync hooks', () => {
+  it('keeps each account in its own database, separate from the guest', async () => {
+    await saveWorkspace('p1', written('guest idea'));
+    setWorkspaceNamespace('u-alice');
+    expect(await loadAllWorkspaces()).toEqual({});
+    await saveWorkspace('p1', written('alice idea'));
+    expect((await loadWorkspace('p1')).approaches.optimal.idea).toBe('alice idea');
+    setWorkspaceNamespace(null);
+    expect((await loadWorkspace('p1')).approaches.optimal.idea).toBe('guest idea');
+    expect((await loadAllWorkspaces('u-alice')).p1.approaches.optimal.idea).toBe('alice idea');
+    setWorkspaceNamespace('u-alice');
+    await clearAllWorkspaces();
+    setWorkspaceNamespace(null);
+  });
+
+  it('reports saves and deletes to the sync hook unless silent', async () => {
+    const calls = [];
+    setWorkspaceSink((uid, ws) => calls.push([uid, ws ? 'saved' : 'deleted']));
+    await saveWorkspace('p2', written('x'));
+    await saveWorkspace('p2', emptyWorkspace());
+    await saveWorkspace('p3', written('y'), { silent: true });
+    await importWorkspaces({ p4: written('z') }, { silent: true });
+    setWorkspaceSink(null);
+    expect(calls).toEqual([
+      ['p2', 'saved'],
+      ['p2', 'deleted']
+    ]);
   });
 });

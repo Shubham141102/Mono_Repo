@@ -58,7 +58,8 @@ export default function Sidebar({
   onExportJson,
   onExportCsv,
   onImportFile,
-  onReset
+  onReset,
+  account = null
 }) {
   const fileInputRef = useRef(null);
   const allCount = counts[ALL_SHEETS] ?? { solved: 0, total: 0 };
@@ -146,7 +147,9 @@ export default function Sidebar({
           </div>
         </nav>
 
-        <div className="mt-auto flex flex-col gap-0.5">
+        {account && <div className="mt-auto">{account}</div>}
+
+        <div className={`flex flex-col gap-0.5 ${account ? '' : 'mt-auto'}`}>
           <SectionLabel>Your data</SectionLabel>
           <button
             type="button"

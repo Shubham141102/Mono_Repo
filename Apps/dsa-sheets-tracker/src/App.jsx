@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ALL_SHEETS, SHEET, configFor } from './constants/sheets.js';
 import { useProgress } from './hooks/useProgress.js';
+import { useAuth } from './hooks/useAuth.js';
+import { useAccount } from './hooks/useAccount.js';
 import { useAppRoute } from './hooks/useAppRoute.js';
 import { useTheme } from './hooks/useTheme.js';
 import { useWorkspaceIndex } from './hooks/useWorkspaceIndex.js';
 import { useToast } from './hooks/useToast.js';
 import { INITIAL_PROBLEMS } from './data/problemsData.js';
-import { normalizeProgress } from './lib/progress.js';
-import { clearAllWorkspaces, importWorkspaces, loadAllWorkspaces } from './lib/workspaceStore.js';
+import { normalizeProgress, storageKeyFor } from './lib/progress.js';
+import {
+  clearAllWorkspaces,
+  importWorkspaces,
+  loadAllWorkspaces,
+  setWorkspaceNamespace
+} from './lib/workspaceStore.js';
 import { UTF8_BOM, buildCsv, buildJsonExport, downloadFile } from './lib/exporters.js';
 import {
   DEFAULT_FILTERS,
@@ -32,6 +39,8 @@ import RandomProblemModal from './components/RandomProblemModal.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import Toast from './components/Toast.jsx';
 import WorkspacePage from './components/workspace/WorkspacePage.jsx';
+import AuthDialog from './components/auth/AuthDialog.jsx';
+import AccountPanel from './components/auth/AccountPanel.jsx';
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -39,11 +48,36 @@ const SHEET_BY_UID = new Map(INITIAL_PROBLEMS.map((p) => [p.uid, p.sheet]));
 const sheetOfProblem = (uid) => SHEET_BY_UID.get(uid);
 
 export default function App() {
-  const { problems, toggleDone, setDone, setSectionDone, updateNote, importProgress, resetAll } =
-    useProgress();
+  const auth = useAuth();
+  const userId = auth.user?.id ?? null;
+  // Each account (and the guest) has its own local workspace database. Setting it during
+  // render (idempotent) guarantees children read the right one on their first render.
+  setWorkspaceNamespace(userId ? `u-${userId}` : null);
+
+  const {
+    problems,
+    toggleDone,
+    setDone,
+    setSectionDone,
+    updateNote,
+    importProgress,
+    resetAll,
+    replaceProgress,
+    getProgressMap
+  } = useProgress(storageKeyFor(userId));
   const { message: toastMessage, showToast } = useToast();
   const { theme, toggleTheme } = useTheme();
-  const { writtenUids, setWritten, reloadWritten } = useWorkspaceIndex();
+  const { writtenUids, setWritten, reloadWritten } = useWorkspaceIndex(userId);
+  const account = useAccount({
+    auth,
+    problems,
+    getProgressMap,
+    replaceProgress,
+    reloadWritten,
+    showToast
+  });
+  const [authOpen, setAuthOpen] = useState(false);
+  if (authOpen && userId) setAuthOpen(false);
   const {
     sheet: activeSheet,
     problemUid,
@@ -235,6 +269,14 @@ export default function App() {
     showToast('All sheets reset to 0%');
   };
 
+  if (!auth.ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-bg text-sm text-muted">
+        Loading your account…
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-bg text-fg selection:bg-indigo-500/30">
       <Toast message={toastMessage} />
@@ -253,10 +295,36 @@ export default function App() {
       {confirmingReset && (
         <ConfirmDialog
           title="Reset all progress?"
-          message="This clears solved status, notes and every written solution across all sheets. Export a backup first if you might want it back."
+          message={`This clears solved status, notes and every written solution across all sheets${
+            userId ? ', in this browser and in your account' : ''
+          }. Export a backup first if you might want it back.`}
           confirmLabel="Reset everything"
           onConfirm={confirmReset}
           onCancel={() => setConfirmingReset(false)}
+        />
+      )}
+
+      {authOpen && !userId && (
+        <AuthDialog
+          onClose={() => setAuthOpen(false)}
+          signInWithProvider={auth.signInWithProvider}
+          signInWithEmail={auth.signInWithEmail}
+        />
+      )}
+
+      {account.guestOffer && (
+        <ConfirmDialog
+          title="Move your guest work into your account?"
+          message={`This browser has work from before you signed in (${account.guestOffer.progressCount} problem${
+            account.guestOffer.progressCount === 1 ? '' : 's'
+          } and ${account.guestOffer.workspaceCount} workspace${
+            account.guestOffer.workspaceCount === 1 ? '' : 's'
+          }). Move it into your account so it is saved and syncs to your other devices? Nothing already in your account is overwritten.`}
+          confirmLabel="Move it"
+          cancelLabel="Keep separate"
+          tone="primary"
+          onConfirm={account.acceptGuestWork}
+          onCancel={account.keepGuestWorkSeparate}
         />
       )}
 
@@ -270,12 +338,24 @@ export default function App() {
         onExportCsv={exportCsv}
         onImportFile={importFile}
         onReset={() => setConfirmingReset(true)}
+        account={
+          auth.enabled ? (
+            <AccountPanel
+              user={auth.user}
+              status={account.cloud.status}
+              lastSyncedAt={account.cloud.lastSyncedAt}
+              onSignIn={() => setAuthOpen(true)}
+              onSignOut={account.signOut}
+              onSyncNow={account.cloud.syncNow}
+            />
+          ) : null
+        }
       />
 
       {problemUid ? (
         openProblem ? (
           <WorkspacePage
-            key={openProblem.uid}
+            key={`${userId ?? 'guest'}:${openProblem.uid}`}
             problem={openProblem}
             onBack={closeProblem}
             onToggleDone={toggleDone}

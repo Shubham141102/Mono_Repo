@@ -6,7 +6,8 @@ export default function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   onConfirm,
-  onCancel
+  onCancel,
+  tone = 'danger'
 }) {
   return (
     <Modal onClose={onCancel} label={title}>
@@ -25,7 +26,11 @@ export default function ConfirmDialog({
         <button
           type="button"
           onClick={onConfirm}
-          className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white transition"
+          className={`px-4 py-2 rounded-lg text-sm font-semibold text-white transition ${
+            tone === 'danger'
+              ? 'bg-rose-600 hover:bg-rose-500'
+              : 'bg-indigo-600 hover:bg-indigo-500'
+          }`}
         >
           {confirmLabel}
         </button>

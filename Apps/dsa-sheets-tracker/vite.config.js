@@ -15,6 +15,8 @@ export default defineConfig({
           if (/node_modules\/(@codemirror|@lezer|@uiw|crelt|style-mod|w3c-keyname)\//.test(id)) {
             return 'codemirror';
           }
+          // Sign-in/sync SDK: only downloaded when accounts are configured.
+          if (/node_modules\/(@supabase|isows|ws)\//.test(id)) return 'supabase';
           if (id.includes('node_modules')) return 'vendor';
           if (id.includes('/src/data/')) return 'problems';
           return undefined;
