@@ -1,6 +1,6 @@
 import { Fragment, memo } from 'react';
 import { CheckCheck, ChevronRight } from 'lucide-react';
-import { ALL_SHEETS, SHEET, isSectionCollapsed } from '../constants/sheets.js';
+import { ALL_SHEETS, isSectionCollapsed, SHEET_CONFIG } from '../constants/sheets.js';
 import { DifficultyBadge, SheetBadge } from './Badges.jsx';
 import { DoneToggle, PlatformLabel, ProblemLink, WorkspaceButton } from './ProblemParts.jsx';
 
@@ -60,8 +60,8 @@ function Section({
   const topics = [...new Set(section.items.map((i) => i.topic))];
   const pct = section.totalCount > 0 ? (section.solvedCount / section.totalCount) * 100 : 0;
   const listId = `section-${section.key.replace(/[^a-zA-Z0-9-]/g, '-')}`;
-  // A2Z steps are one topic each (shown in the header); other sheets mix topics per day.
-  const showTopic = section.sheet !== SHEET.A2Z && section.sheet !== SHEET.BABBAR;
+  // Topic-wise sheets show the topic in the section header; day-wise sheets mix topics per day.
+  const showTopic = !SHEET_CONFIG[section.sheet]?.oneTopicPerSection;
 
   return (
     <div className="border-t border-line first:border-t-0">

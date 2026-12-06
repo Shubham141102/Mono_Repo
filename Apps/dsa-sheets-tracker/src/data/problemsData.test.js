@@ -42,4 +42,30 @@ describe('problem bank integrity', () => {
   it('ships with no pre-filled progress', () => {
     expect(INITIAL_PROBLEMS.every((p) => p.done === false && p.notes === '')).toBe(true);
   });
+
+  it('includes the five hynts.in sheets with stable, prefixed uids and sections', () => {
+    const expected = {
+      [SHEET.NEETCODE]: ['neetcode-', 150, 18],
+      [SHEET.SHRADHA]: ['shradha-', 403, 17],
+      [SHEET.NEGI]: ['negi-', 726, 17],
+      [SHEET.ARSH]: ['arsh-', 287, 16],
+      [SHEET.FRAZ]: ['fraz-', 279, 16]
+    };
+    for (const [sheet, [prefix, count, sections]] of Object.entries(expected)) {
+      const list = INITIAL_PROBLEMS.filter((p) => p.sheet === sheet);
+      expect(list, sheet).toHaveLength(count);
+      expect(
+        list.every((p) => p.uid.startsWith(prefix)),
+        sheet
+      ).toBe(true);
+      expect(new Set(list.map((p) => p.day)).size, sheet).toBe(sections);
+      expect(
+        list.map((p) => p.id),
+        sheet
+      ).toEqual(list.map((_, i) => i + 1));
+      // Each section is one topic, and topic names are unique within a sheet.
+      const topicByDay = new Map(list.map((p) => [p.day, p.topic]));
+      expect(new Set(topicByDay.values()).size, sheet).toBe(sections);
+    }
+  });
 });

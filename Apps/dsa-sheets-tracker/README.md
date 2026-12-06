@@ -1,19 +1,24 @@
 # DSA Sheets Tracker
 
-A React + Vite + Tailwind CSS dashboard for tracking progress across four popular DSA sheets:
+A React + Vite + Tailwind CSS dashboard for tracking progress across nine popular DSA sheets:
 
 | Sheet                             | Problems | Structure                                    |
 | --------------------------------- | -------: | -------------------------------------------- |
+| Striver A2Z DSA Sheet             |      455 | 18 steps, 61 lectures                        |
+| NeetCode 150                      |      150 | 18 topics                                    |
 | LeetCode 150 Roadmap              |      150 | 89-day plan (77 problem days + 12 rest days) |
 | Striver SDE Sheet                 |      191 | 27 days                                      |
 | Love Babbar 450 DSA Cracker Sheet |      447 | 15 topics                                    |
-| Striver A2Z DSA Sheet             |      455 | 18 steps, 61 sub-steps                       |
+| Shradha Khapra (Apna College)     |      403 | 17 topics                                    |
+| Rohit Negi (Coder Army)           |      726 | 17 topics                                    |
+| Arsh Goyal                        |      287 | 16 topics                                    |
+| Fraz                              |      279 | 16 topics                                    |
 
-1,243 problems in total. Duplicates across and within sheets are kept and tracked independently (one `uid` per sheet entry). All counts shown in the UI are computed from the data, so they stay accurate when the data changes.
+3,088 problems in total. Duplicates across and within sheets are kept and tracked independently (one `uid` per sheet entry). All counts shown in the UI are computed from the data, so they stay accurate when the data changes.
 
 ## Features
 
-- Sidebar app: every sheet in the sidebar with live progress; each sheet has its own page and link (`#/a2z`, `#/leetcode-150`, `#/striver-sde`, `#/love-babbar-450`)
+- Sidebar app: every sheet in the sidebar with live progress; each sheet has its own page and link (`#/a2z`, `#/neetcode-150`, `#/leetcode-150`, `#/striver-sde`, `#/love-babbar-450`, `#/shradha-khapra`, `#/rohit-negi`, `#/arsh-goyal`, `#/fraz`)
 - Light and dark themes: follows your system setting until you pick one with the toggle, then remembers it
 - Per-sheet header, overall progress ring, difficulty split and a "Next up" problem
 - Collapsible days/steps/topics with progress bars (A2Z lectures shown as sub-headings), plus Expand all / Collapse all
@@ -77,12 +82,12 @@ src/
     sync.js             # Pure merge / sync decisions
   constants/sheets.js   # Sheet config and derived counts
   data/problemsData.js  # The problem bank (combines all sheets)
-  data/a2zProblems.js   # Striver A2Z sheet (generated, see below)
+  data/*Problems.js     # Sheets imported from hynts.in (generated, see below)
   components/auth/      # Sign-in dialog, sidebar account panel
 supabase/
   schema.sql            # Tables + row-level security for accounts and sync
 scripts/
-  import-a2z.mjs        # Regenerates the A2Z data from its public source
+  import-hynts.mjs      # Regenerates the hynts.in sheets (A2Z, NeetCode, Shradha, Negi, Arsh, Fraz)
 ```
 
 Business logic lives in `src/lib` as pure functions with unit tests; components stay presentational.
@@ -94,7 +99,7 @@ Colours are CSS variables defined in `src/index.css` (one set for light, one und
 ## Data and storage
 
 - **Editing the problem bank:** add or change entries in `src/data/problemsData.js`. Every entry needs a unique, stable `uid` — progress is keyed by it. `src/data/problemsData.test.js` validates uids, sheets, difficulties and URLs.
-- **Updating the A2Z sheet:** run `npm run import:a2z`. It downloads the public sheet from hynts.in, decodes it, and rewrites `src/data/a2zProblems.js`. Review the diff before committing. Uids come from the source's stable ids, so saved progress keeps matching even if problems are reordered.
+- **Updating the imported sheets:** run `npm run import:sheets` (or `npm run import:sheets -- fraz` for one). It downloads each public sheet from hynts.in, decodes it and rewrites `src/data/<name>Problems.js`. Review the diff before committing. Uids come from the source's stable ids, so saved progress keeps matching even if problems are reordered.
 - **What's stored:** only user state, as `{ [uid]: { done, notes } }` under the `dsa_progress_v3` key. Problem details always come from the data file, so adding/removing problems never wipes progress. Data from the older v2 format is migrated automatically on first load.
 - **Solution workspaces** live in IndexedDB (database `dsa-sheets-tracker`, store `workspaces`), keyed by problem uid. Empty workspaces are not stored. Drawings are stored as vector strokes in page units, so they stay sharp at any size and are small; they still would not fit in localStorage.
 - **Backups:** _Export_ produces `{ app, version: 4, exportedAt, progress, workspaces }`. _Import_ accepts that format as well as v3 (progress only) and older full-list exports. _Reset progress_ also clears workspaces.

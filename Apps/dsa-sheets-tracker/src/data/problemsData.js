@@ -1,4 +1,9 @@
 import { A2Z_PROBLEMS } from './a2zProblems.js';
+import { NEETCODE_PROBLEMS } from './neetcodeProblems.js';
+import { SHRADHA_PROBLEMS } from './shradhaProblems.js';
+import { NEGI_PROBLEMS } from './negiProblems.js';
+import { ARSH_PROBLEMS } from './arshProblems.js';
+import { FRAZ_PROBLEMS } from './frazProblems.js';
 
 // LeetCode 150, Striver SDE Sheet and Love Babbar 450.
 const CORE_PROBLEMS = [
@@ -9464,4 +9469,12 @@ const CORE_PROBLEMS = [
   }
 ];
 
-export const INITIAL_PROBLEMS = [...CORE_PROBLEMS, ...A2Z_PROBLEMS];
+export const INITIAL_PROBLEMS = [
+  ...CORE_PROBLEMS,
+  ...A2Z_PROBLEMS,
+  ...NEETCODE_PROBLEMS,
+  ...SHRADHA_PROBLEMS,
+  ...NEGI_PROBLEMS,
+  ...ARSH_PROBLEMS,
+  ...FRAZ_PROBLEMS
+];
