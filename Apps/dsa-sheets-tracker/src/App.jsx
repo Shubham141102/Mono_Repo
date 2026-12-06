@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ALL_SHEETS, SHEET, configFor } from './constants/sheets.js';
+import { ALL_SHEETS, COMMON_VIEW, SHEET, configFor } from './constants/sheets.js';
 import { useProgress } from './hooks/useProgress.js';
 import { useAuth } from './hooks/useAuth.js';
 import { useAccount } from './hooks/useAccount.js';
@@ -7,8 +7,10 @@ import { useAppRoute } from './hooks/useAppRoute.js';
 import { useTheme } from './hooks/useTheme.js';
 import { useWorkspaceIndex } from './hooks/useWorkspaceIndex.js';
 import { useToast } from './hooks/useToast.js';
+import { useLinkSolved } from './hooks/useLinkSolved.js';
 import { INITIAL_PROBLEMS } from './data/problemsData.js';
 import { normalizeProgress, storageKeyFor } from './lib/progress.js';
+import { buildCrossSheetIndex, describeGroups, withLinkedDone } from './lib/crossSheet.js';
 import {
   clearAllWorkspaces,
   importWorkspaces,
@@ -41,11 +43,27 @@ import Toast from './components/Toast.jsx';
 import WorkspacePage from './components/workspace/WorkspacePage.jsx';
 import AuthDialog from './components/auth/AuthDialog.jsx';
 import AccountPanel from './components/auth/AccountPanel.jsx';
+import CommonProblemsView from './components/CommonProblemsView.jsx';
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const SHEET_BY_UID = new Map(INITIAL_PROBLEMS.map((p) => [p.uid, p.sheet]));
 const sheetOfProblem = (uid) => SHEET_BY_UID.get(uid);
+
+// Copies of the same problem across sheets (static: derived from the problem list).
+const CROSS_SHEET = buildCrossSheetIndex(INITIAL_PROBLEMS);
+const COMMON_ITEMS = describeGroups(
+  CROSS_SHEET.groups,
+  new Map(INITIAL_PROBLEMS.map((p) => [p.uid, p]))
+);
+/** Other sheets that also list this problem, in sidebar order. */
+const otherSheetsOf = (problem) => [
+  ...new Set(
+    CROSS_SHEET.linkedUids(problem.uid)
+      .map(sheetOfProblem)
+      .filter((sheet) => sheet !== problem.sheet)
+  )
+];
 
 export default function App() {
   const auth = useAuth();
@@ -54,23 +72,33 @@ export default function App() {
   // render (idempotent) guarantees children read the right one on their first render.
   setWorkspaceNamespace(userId ? `u-${userId}` : null);
 
+  const [linkSolved, setLinkSolved] = useLinkSolved();
   const {
-    problems,
+    problems: storedProblems,
     toggleDone,
     setDone,
+    setDoneFor,
     setSectionDone,
     updateNote,
     importProgress,
     resetAll,
     replaceProgress,
     getProgressMap
-  } = useProgress(storageKeyFor(userId));
+  } = useProgress(storageKeyFor(userId), {
+    linkedUids: linkSolved ? CROSS_SHEET.linkedUids : null
+  });
+  // What the lists show: with "solved in every sheet" on, a problem is solved when any of
+  // its copies is. `storedProblems` keeps each sheet's own record (backups and sync use it).
+  const problems = useMemo(
+    () => (linkSolved ? withLinkedDone(storedProblems, CROSS_SHEET.linkedUids) : storedProblems),
+    [linkSolved, storedProblems]
+  );
   const { message: toastMessage, showToast } = useToast();
   const { theme, toggleTheme } = useTheme();
   const { writtenUids, setWritten, reloadWritten } = useWorkspaceIndex(userId);
   const account = useAccount({
     auth,
-    problems,
+    problems: storedProblems,
     getProgressMap,
     replaceProgress,
     reloadWritten,
@@ -154,8 +182,8 @@ export default function App() {
         : [],
     [viewMode, filteredProblems, sheetProblems, activeSheet, showRestDays, filtersActive]
   );
-  const sectionNoun =
-    activeSheet === ALL_SHEETS ? 'Sections' : capitalize(configFor(activeSheet).sectionPlural);
+  const sectionPlural = configFor(activeSheet).sectionPlural;
+  const sectionNoun = sectionPlural ? capitalize(sectionPlural) : 'Sections';
 
   // ---- Handlers ----
   const goToSheet = (sheet) => {
@@ -197,6 +225,19 @@ export default function App() {
     else showToast('All problems in this view are already solved!');
   };
 
+  const problemsByUid = useMemo(() => new Map(problems.map((p) => [p.uid, p])), [problems]);
+  const setGroupDone = useCallback(
+    (item, done) => {
+      setDoneFor(item.uids, done);
+      showToast(
+        done
+          ? `Solved ${item.rep.title} in ${item.sheets.length} sheets!`
+          : `Unmarked ${item.rep.title} in every sheet`
+      );
+    },
+    [setDoneFor, showToast]
+  );
+
   const markSolved = (problem) => {
     setDone(problem.uid, true);
     showToast(`Solved ${problem.title}!`);
@@ -211,7 +252,7 @@ export default function App() {
       console.error('Could not read workspaces for backup:', e);
       workspacesFailed = true;
     }
-    const payload = buildJsonExport(problems, { workspaces });
+    const payload = buildJsonExport(storedProblems, { workspaces });
     downloadFile(JSON.stringify(payload, null, 2), 'application/json', 'json');
     const count = Object.keys(workspaces).length;
     showToast(
@@ -338,6 +379,8 @@ export default function App() {
         onExportCsv={exportCsv}
         onImportFile={importFile}
         onReset={() => setConfirmingReset(true)}
+        linkSolved={linkSolved}
+        onLinkSolvedChange={setLinkSolved}
         account={
           auth.enabled ? (
             <AccountPanel
@@ -357,6 +400,7 @@ export default function App() {
           <WorkspacePage
             key={`${userId ?? 'guest'}:${openProblem.uid}`}
             problem={openProblem}
+            alsoIn={otherSheetsOf(openProblem)}
             onBack={closeProblem}
             onToggleDone={toggleDone}
             onNotesChange={updateNote}
@@ -380,6 +424,19 @@ export default function App() {
             </button>
           </div>
         )
+      ) : activeSheet === COMMON_VIEW ? (
+        <CommonProblemsView
+          items={COMMON_ITEMS}
+          problemsByUid={problemsByUid}
+          writtenUids={writtenUids}
+          onSetGroupDone={setGroupDone}
+          onOpenProblem={handleOpenProblem}
+          onOpenMenu={() => setSidebarOpen(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          linkSolved={linkSolved}
+          onLinkSolvedChange={setLinkSolved}
+        />
       ) : (
         <div className="flex min-w-0 flex-1 flex-col">
           <PageHeader

@@ -1,6 +1,15 @@
 import { useRef } from 'react';
-import { Download, FileSpreadsheet, LayoutGrid, Layers, RotateCcw, Upload, X } from 'lucide-react';
-import { ALL_SHEETS, SHEET_CONFIG, SHEET_ORDER } from '../constants/sheets.js';
+import {
+  Download,
+  FileSpreadsheet,
+  LayoutGrid,
+  Layers,
+  Link2,
+  RotateCcw,
+  Upload,
+  X
+} from 'lucide-react';
+import { ALL_SHEETS, COMMON_VIEW, SHEET_CONFIG, SHEET_ORDER } from '../constants/sheets.js';
 import { hrefForSheet } from '../hooks/useAppRoute.js';
 
 const NAV_ITEM =
@@ -59,6 +68,8 @@ export default function Sidebar({
   onExportCsv,
   onImportFile,
   onReset,
+  linkSolved,
+  onLinkSolvedChange,
   account = null
 }) {
   const fileInputRef = useRef(null);
@@ -131,6 +142,26 @@ export default function Sidebar({
             </span>
           </a>
 
+          <a
+            href={hrefForSheet(COMMON_VIEW)}
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate(COMMON_VIEW);
+            }}
+            aria-current={activeSheet === COMMON_VIEW ? 'page' : undefined}
+            className={`${NAV_ITEM} ${
+              activeSheet === COMMON_VIEW ? 'bg-accent-soft text-strong' : 'text-fg hover:bg-inset'
+            }`}
+          >
+            <span
+              className="flex h-4 w-4 items-center justify-center font-display text-[15px] font-bold leading-none"
+              aria-hidden="true"
+            >
+              ∩
+            </span>
+            <span className="flex-1">Common problems</span>
+          </a>
+
           <div className="mt-4">
             <SectionLabel>Sheets</SectionLabel>
             <div className="flex flex-col gap-0.5">
@@ -151,6 +182,22 @@ export default function Sidebar({
 
         <div className={`flex flex-col gap-0.5 ${account ? '' : 'mt-auto'}`}>
           <SectionLabel>Your data</SectionLabel>
+          {onLinkSolvedChange && (
+            <label
+              className={`${ACTION_ITEM} cursor-pointer`}
+              title="Solving a problem in one sheet also ticks it in every other sheet that has it"
+            >
+              <Link2 className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+              <span className="flex-1">Solved in every sheet</span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={linkSolved}
+                onChange={(e) => onLinkSolvedChange(e.target.checked)}
+                className="h-4 w-4 accent-indigo-600"
+              />
+            </label>
+          )}
           <button
             type="button"
             onClick={onExportJson}

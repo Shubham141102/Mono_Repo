@@ -26,6 +26,8 @@ A React + Vite + Tailwind CSS dashboard for tracking progress across nine popula
 - Problem names link to the practice site (LeetCode, GFG, …); the workspace button next to the difficulty opens your **workspace** for that problem (filled when it has saved work)
 - **Workspace** (`#/p/<uid>`): a pen-friendly **sketch pad** on the left and **Notes** plus **Brute / Better / Optimal** approaches on the right (idea, syntax-highlighted code in C++/Java/Python/JavaScript, time and space complexity). Auto-saves as you work
 - **Sketch pad:** pressure-sensitive ink (pen tablets), highlighter, **text tool** (click to type labels like `arr[i]` or `T(n) = 2T(n/2) + n`; click to edit, drag to move), stroke eraser that also removes text (and the pen's eraser end / side button), 9 colours (ink, blue, red, green, orange, purple, teal, pink, yellow — each with a light- and dark-mode shade), 3 sizes, undo/redo, **endless paper** that grows to the right and downward (wheel scrolls down, Shift+wheel or a touchpad scrolls sideways, or hold Space / the middle button and drag), dots/grid/blank paper, focus mode. Shortcuts: `P` pen · `H` highlighter · `T` text · `E` eraser · `1–9` colour · `[` `]` size · `Ctrl+Z` / `Ctrl+Y` · `Space`+drag scroll · `F` focus · `Esc` back
+- **Common problems** (`#/common`): every problem that appears in 2+ sheets, ranked by how many sheets include it (filter to "in 6+ sheets", "in all 9", by difficulty or status), with chips showing which sheets list it and where you've solved it
+- **Solved in every sheet** (sidebar switch, on by default): solving a problem in one sheet ticks its copies in every other sheet, and unticking clears them all. Copies are matched by LeetCode/GFG link or title (`src/lib/crossSheet.js`); two different LeetCode problems are never merged, and entries within the same sheet never tick each other. Turning the switch off shows each sheet's own record again
 - **Accounts (optional):** sign in with Google, GitHub or an email link to save everything to your account and sync it across devices; each user's data is private to them. Without signing in, everything works and stays in the browser
 - Random unsolved problem picker
 - JSON backup/restore and CSV export
@@ -69,6 +71,7 @@ src/
     useCloudSync.js     # Two-way sync of progress and workspaces
     useTheme.js         # Light/dark theme (system default, remembered choice)
     useToast.js
+    useLinkSolved.js    # "Solved in every sheet" preference
   lib/
     progress.js         # Storage format, migration, import normalisation
     selectors.js        # Pure filtering / sorting / grouping / stats
@@ -80,6 +83,7 @@ src/
     supabaseClient.js   # Lazily loaded Supabase client (only when configured)
     cloud.js            # Database calls (progress, workspaces)
     sync.js             # Pure merge / sync decisions
+    crossSheet.js       # Matches the same problem across sheets (common problems, linked solving)
   constants/sheets.js   # Sheet config and derived counts
   data/problemsData.js  # The problem bank (combines all sheets)
   data/*Problems.js     # Sheets imported from hynts.in (generated, see below)

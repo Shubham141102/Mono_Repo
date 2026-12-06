@@ -16,8 +16,12 @@ const KNOWN_UIDS = new Set(INITIAL_PROBLEMS.map((p) => p.uid));
  * Writes are debounced and flushed when the tab is hidden or closed, or when the key
  * changes (switching accounts), so nothing typed is lost. Every change records its time
  * (`t`) so cloud sync can tell which device's edit is newest.
+ *
+ * `linkedUids(uid)` (optional) returns the copies of a problem in other sheets. When given,
+ * solving or unsolving a problem applies to every copy, and a problem counts as solved if
+ * any copy is (see withLinkedDone).
  */
-export function useProgress(storageKey = STORAGE_KEY) {
+export function useProgress(storageKey = STORAGE_KEY, { linkedUids = null } = {}) {
   const [loadedKey, setLoadedKey] = useState(storageKey);
   const [problems, setProblems] = useState(() =>
     applyProgress(INITIAL_PROBLEMS, loadProgress(storageKey))
@@ -66,19 +70,45 @@ export function useProgress(storageKey = STORAGE_KEY) {
     setProblems((prev) => prev.map((p) => (predicate(p) ? { ...p, ...patch, t } : p)));
   }, []);
 
-  const toggleDone = useCallback((uid) => {
-    const t = Date.now();
-    setProblems((prev) => prev.map((p) => (p.uid === uid ? { ...p, done: !p.done, t } : p)));
-  }, []);
-
-  const setDone = useCallback(
-    (uid, done) => updateWhere((p) => p.uid === uid, { done }),
-    [updateWhere]
+  const expand = useCallback(
+    (uids) => (linkedUids ? new Set(uids.flatMap((uid) => linkedUids(uid))) : new Set(uids)),
+    [linkedUids]
   );
 
+  /** Sets `done` on the given problems (and their copies), touching only real changes. */
+  const setDoneFor = useCallback(
+    (uids, done) => {
+      const targets = expand(uids);
+      const t = Date.now();
+      setProblems((prev) =>
+        prev.map((p) => (targets.has(p.uid) && p.done !== done ? { ...p, done, t } : p))
+      );
+    },
+    [expand]
+  );
+
+  const toggleDone = useCallback(
+    (uid) => {
+      const targets = expand([uid]);
+      const t = Date.now();
+      setProblems((prev) => {
+        // Solved if any copy is solved, so toggling it unsolves every copy.
+        const done = !prev.some((p) => targets.has(p.uid) && p.done);
+        return prev.map((p) => (targets.has(p.uid) && p.done !== done ? { ...p, done, t } : p));
+      });
+    },
+    [expand]
+  );
+
+  const setDone = useCallback((uid, done) => setDoneFor([uid], done), [setDoneFor]);
+
   const setSectionDone = useCallback(
-    (sheet, day, done) => updateWhere((p) => p.sheet === sheet && p.day === day, { done }),
-    [updateWhere]
+    (sheet, day, done) =>
+      setDoneFor(
+        INITIAL_PROBLEMS.filter((p) => p.sheet === sheet && p.day === day).map((p) => p.uid),
+        done
+      ),
+    [setDoneFor]
   );
 
   const updateNote = useCallback(
@@ -128,6 +158,7 @@ export function useProgress(storageKey = STORAGE_KEY) {
     problems,
     toggleDone,
     setDone,
+    setDoneFor,
     setSectionDone,
     updateNote,
     importProgress,

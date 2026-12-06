@@ -1,6 +1,8 @@
 import { INITIAL_PROBLEMS } from '../data/problemsData.js';
 
 export const ALL_SHEETS = 'All';
+/** Pseudo-sheet for the "Common problems" view (#/common). */
+export const COMMON_VIEW = 'Common';
 
 export const SHEET = Object.freeze({
   LC150: 'LeetCode 150',
@@ -184,14 +186,29 @@ export const ALL_SHEETS_CONFIG = {
   mono: 'ALL',
   monoClass: 'bg-slate-200 text-slate-700 dark:bg-slate-500/20 dark:text-slate-200',
   tag: 'Combined',
-  description: 'Every problem from every sheet in one place. Duplicates are tracked per sheet.'
+  description: 'Every problem from every sheet in one place.'
 };
 
-/** Config for a sheet id, including the combined "All" view. */
+export const COMMON_VIEW_CONFIG = {
+  label: 'Common problems',
+  shortLabel: 'Common problems',
+  slug: 'common',
+  mono: '∩',
+  monoClass: 'bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300',
+  tag: 'Across sheets',
+  description: 'Problems that several sheets agree on, most widely included first.'
+};
+
+/** Config for a sheet id, including the combined "All" and "Common problems" views. */
 export const configFor = (sheet) =>
-  sheet === ALL_SHEETS ? ALL_SHEETS_CONFIG : (SHEET_CONFIG[sheet] ?? ALL_SHEETS_CONFIG);
+  sheet === COMMON_VIEW
+    ? COMMON_VIEW_CONFIG
+    : sheet === ALL_SHEETS
+      ? ALL_SHEETS_CONFIG
+      : (SHEET_CONFIG[sheet] ?? ALL_SHEETS_CONFIG);
 
 export function sheetFromSlug(slug) {
+  if (slug === COMMON_VIEW_CONFIG.slug) return COMMON_VIEW;
   return SHEET_ORDER.find((s) => SHEET_CONFIG[s].slug === slug) ?? ALL_SHEETS;
 }
 

@@ -11,6 +11,7 @@ export function DoneToggle({ problem, onToggle, className = '' }) {
       className={`rounded-full text-muted transition-colors hover:text-done ${className}`}
       aria-pressed={problem.done}
       aria-label={`Mark "${problem.title}" as ${problem.done ? 'unsolved' : 'solved'}`}
+      title={problem.linkedDone ? 'Solved in another sheet' : undefined}
     >
       {problem.done ? (
         <CheckCircle2 className="h-5 w-5 text-done" aria-hidden="true" />
