@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run lint && npm run format:check && npm run test && npm run build",
-    "import:a2z": "node scripts/import-a2z.mjs && prettier --write src/data/a2zProblems.js"
+    "import:sheets": "node scripts/import-hynts.mjs && prettier --write src/data/*Problems.js"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
@@ -26,6 +26,7 @@
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-python": "^6.2.1",
     "@codemirror/view": "^6.44.2",
+    "@supabase/supabase-js": "^2.120.0",
     "@uiw/react-codemirror": "^4.25.14",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^0.468.0",

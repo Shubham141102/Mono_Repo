@@ -149,6 +149,7 @@ const isTypingTarget = (el) =>
  */
 export default function WorkspacePage({
   problem,
+  alsoIn = [],
   onBack,
   onToggleDone,
   onNotesChange,
@@ -255,7 +256,15 @@ export default function WorkspacePage({
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </button>
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate text-xs text-muted">{trail}</span>
+            <span className="truncate text-xs text-muted">
+              {trail}
+              {alsoIn.length > 0 && (
+                <span title={alsoIn.map((s) => configFor(s).shortLabel).join(', ')}>
+                  {' '}
+                  · Also in {alsoIn.map((s) => configFor(s).shortLabel).join(', ')}
+                </span>
+              )}
+            </span>
             <div className="flex min-w-0 items-center gap-2.5">
               <h1 className="truncate font-display text-lg font-bold leading-tight text-strong sm:text-xl">
                 {problem.title}

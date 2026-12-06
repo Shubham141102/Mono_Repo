@@ -1,12 +1,19 @@
 import { INITIAL_PROBLEMS } from '../data/problemsData.js';
 
 export const ALL_SHEETS = 'All';
+/** Pseudo-sheet for the "Common problems" view (#/common). */
+export const COMMON_VIEW = 'Common';
 
 export const SHEET = Object.freeze({
   LC150: 'LeetCode 150',
   STRIVER: 'Striver SDE Sheet',
   BABBAR: 'Love Babbar 450',
-  A2Z: 'Striver A2Z Sheet'
+  A2Z: 'Striver A2Z Sheet',
+  NEETCODE: 'NeetCode 150',
+  SHRADHA: 'Shradha Khapra Sheet',
+  NEGI: 'Rohit Negi Sheet',
+  ARSH: 'Arsh Goyal Sheet',
+  FRAZ: 'Fraz Sheet'
 });
 
 export const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
@@ -20,6 +27,7 @@ export const LC150_TOTAL_DAYS = 89;
  * Per-sheet display config. Everything sheet-specific lives here.
  * - slug: URL hash route (#/<slug>)
  * - sectionLabel/sectionPlural: what a problem's `day` field groups by
+ * - oneTopicPerSection: each section is a single topic (so rows don't repeat the topic)
  * - dotClass / badgeClass: identity colour, readable in both themes
  */
 export const SHEET_CONFIG = {
@@ -33,6 +41,7 @@ export const SHEET_CONFIG = {
     description: 'Learn DSA from first principles to advanced patterns, one step at a time.',
     sectionLabel: 'Step',
     sectionPlural: 'steps',
+    oneTopicPerSection: true,
     dotClass: 'bg-violet-500',
     badgeClass:
       'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30'
@@ -76,14 +85,100 @@ export const SHEET_CONFIG = {
     description: 'The DSA Cracker sheet: a broad problem bank grouped by topic.',
     sectionLabel: 'Topic',
     sectionPlural: 'topics',
+    oneTopicPerSection: true,
     dotClass: 'bg-cyan-500',
     badgeClass:
       'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/30'
+  },
+  [SHEET.NEETCODE]: {
+    label: 'NeetCode 150',
+    shortLabel: 'NeetCode 150',
+    slug: 'neetcode-150',
+    mono: 'NC',
+    monoClass: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-500/15 dark:text-fuchsia-300',
+    tag: 'Interview classics',
+    description: 'The 150 most useful LeetCode problems, grouped by pattern.',
+    sectionLabel: 'Topic',
+    sectionPlural: 'topics',
+    oneTopicPerSection: true,
+    dotClass: 'bg-fuchsia-500',
+    badgeClass:
+      'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200 dark:bg-fuchsia-500/15 dark:text-fuchsia-300 dark:border-fuchsia-500/30'
+  },
+  [SHEET.SHRADHA]: {
+    label: 'Shradha Khapra DSA Sheet',
+    shortLabel: 'Shradha Khapra',
+    slug: 'shradha-khapra',
+    mono: 'SK',
+    monoClass: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+    tag: 'Apna College',
+    description: "Shradha Khapra (Apna College)'s sheet covering every core DSA topic.",
+    sectionLabel: 'Topic',
+    sectionPlural: 'topics',
+    oneTopicPerSection: true,
+    dotClass: 'bg-amber-500',
+    badgeClass:
+      'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+  },
+  [SHEET.NEGI]: {
+    label: 'Rohit Negi DSA Sheet',
+    shortLabel: 'Rohit Negi',
+    slug: 'rohit-negi',
+    mono: 'RN',
+    monoClass: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    tag: 'Coder Army',
+    description: "Rohit Negi (Coder Army)'s large topic-wise practice sheet.",
+    sectionLabel: 'Topic',
+    sectionPlural: 'topics',
+    oneTopicPerSection: true,
+    dotClass: 'bg-emerald-500',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+  },
+  [SHEET.ARSH]: {
+    label: 'Arsh Goyal DSA Sheet',
+    shortLabel: 'Arsh Goyal',
+    slug: 'arsh-goyal',
+    mono: 'AG',
+    monoClass: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+    tag: 'Topic-wise',
+    description: "Arsh Goyal's interview-focused sheet, mostly LeetCode problems.",
+    sectionLabel: 'Topic',
+    sectionPlural: 'topics',
+    oneTopicPerSection: true,
+    dotClass: 'bg-sky-500',
+    badgeClass:
+      'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30'
+  },
+  [SHEET.FRAZ]: {
+    label: 'Fraz DSA Sheet',
+    shortLabel: 'Fraz',
+    slug: 'fraz',
+    mono: 'FZ',
+    monoClass: 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300',
+    tag: 'LeetCode only',
+    description: "Fraz's sheet of LeetCode problems organised by topic.",
+    sectionLabel: 'Topic',
+    sectionPlural: 'topics',
+    oneTopicPerSection: true,
+    dotClass: 'bg-orange-500',
+    badgeClass:
+      'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30'
   }
 };
 
 /** Sidebar / route order. */
-export const SHEET_ORDER = [SHEET.A2Z, SHEET.LC150, SHEET.STRIVER, SHEET.BABBAR];
+export const SHEET_ORDER = [
+  SHEET.A2Z,
+  SHEET.NEETCODE,
+  SHEET.LC150,
+  SHEET.STRIVER,
+  SHEET.BABBAR,
+  SHEET.SHRADHA,
+  SHEET.NEGI,
+  SHEET.ARSH,
+  SHEET.FRAZ
+];
 
 export const ALL_SHEETS_CONFIG = {
   label: 'All sheets',
@@ -91,14 +186,29 @@ export const ALL_SHEETS_CONFIG = {
   mono: 'ALL',
   monoClass: 'bg-slate-200 text-slate-700 dark:bg-slate-500/20 dark:text-slate-200',
   tag: 'Combined',
-  description: 'Every problem from every sheet in one place. Duplicates are tracked per sheet.'
+  description: 'Every problem from every sheet in one place.'
 };
 
-/** Config for a sheet id, including the combined "All" view. */
+export const COMMON_VIEW_CONFIG = {
+  label: 'Common problems',
+  shortLabel: 'Common problems',
+  slug: 'common',
+  mono: '∩',
+  monoClass: 'bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300',
+  tag: 'Across sheets',
+  description: 'Problems that several sheets agree on, most widely included first.'
+};
+
+/** Config for a sheet id, including the combined "All" and "Common problems" views. */
 export const configFor = (sheet) =>
-  sheet === ALL_SHEETS ? ALL_SHEETS_CONFIG : (SHEET_CONFIG[sheet] ?? ALL_SHEETS_CONFIG);
+  sheet === COMMON_VIEW
+    ? COMMON_VIEW_CONFIG
+    : sheet === ALL_SHEETS
+      ? ALL_SHEETS_CONFIG
+      : (SHEET_CONFIG[sheet] ?? ALL_SHEETS_CONFIG);
 
 export function sheetFromSlug(slug) {
+  if (slug === COMMON_VIEW_CONFIG.slug) return COMMON_VIEW;
   return SHEET_ORDER.find((s) => SHEET_CONFIG[s].slug === slug) ?? ALL_SHEETS;
 }
 

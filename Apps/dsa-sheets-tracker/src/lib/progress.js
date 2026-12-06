@@ -1,23 +1,40 @@
-// Persistence layer: only user-owned state ({ done, notes }) is stored, keyed by uid.
+// Persistence layer: only user-owned state is stored, keyed by problem uid:
+//   { [uid]: { done, notes, t } }   where t = when it last changed (ms since epoch, 0 = unknown).
 // Problem metadata always comes from INITIAL_PROBLEMS, so the data file can change
 // (problems added, removed, retitled) without wiping anyone's progress.
+//
+// Guests use STORAGE_KEY; signed-in users get their own key (storageKeyFor), so people
+// sharing a browser never see each other's progress. A cleared entry is kept as a
+// "tombstone" ({ done: false, notes: '', t }) so the change can sync to other devices.
 
 export const STORAGE_KEY = 'dsa_progress_v3';
 const LEGACY_KEYS = ['dsa_multi_sheet_tracker_v2'];
 
-// Build a { [uid]: { done, notes } } map containing only entries that differ from defaults.
+/** localStorage key for a user's progress (guest when userId is falsy). */
+export const storageKeyFor = (userId) => (userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY);
+
+const toEntry = (raw) => {
+  const done = raw.done === true;
+  const notes = typeof raw.notes === 'string' ? raw.notes : '';
+  const t = typeof raw.t === 'number' && Number.isFinite(raw.t) && raw.t > 0 ? raw.t : 0;
+  return { done, notes, t };
+};
+
+const isWorthKeeping = (e) => e.done || e.notes || e.t > 0;
+
+// Build a { [uid]: { done, notes, t } } map of everything that differs from defaults or
+// has a change time (tombstones).
 export function extractProgress(problems) {
   const progress = {};
   for (const p of problems) {
     if (!p || typeof p.uid !== 'string') continue;
-    const done = p.done === true;
-    const notes = typeof p.notes === 'string' ? p.notes : '';
-    if (done || notes) progress[p.uid] = { done, notes };
+    const entry = toEntry(p);
+    if (isWorthKeeping(entry)) progress[p.uid] = entry;
   }
   return progress;
 }
 
-// Accepts a v3 progress map, a v3 export envelope, or a legacy full-problem array.
+// Accepts a progress map, an export envelope, or a legacy full-problem array.
 // Returns a progress map, or null if the shape is unrecognised.
 export function normalizeProgress(data) {
   if (Array.isArray(data)) return extractProgress(data);
@@ -26,11 +43,10 @@ export function normalizeProgress(data) {
       return normalizeProgress(data.progress);
     }
     const progress = {};
-    for (const [uid, entry] of Object.entries(data)) {
-      if (!entry || typeof entry !== 'object') continue;
-      const done = entry.done === true;
-      const notes = typeof entry.notes === 'string' ? entry.notes : '';
-      if (done || notes) progress[uid] = { done, notes };
+    for (const [uid, raw] of Object.entries(data)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const entry = toEntry(raw);
+      if (isWorthKeeping(entry)) progress[uid] = entry;
     }
     return progress;
   }
@@ -42,24 +58,25 @@ export function applyProgress(baseProblems, progress) {
   return baseProblems.map((p) => {
     const saved = progress[p.uid];
     return saved
-      ? { ...p, done: saved.done, notes: saved.notes }
-      : { ...p, done: false, notes: '' };
+      ? { ...p, done: saved.done, notes: saved.notes, t: saved.t ?? 0 }
+      : { ...p, done: false, notes: '', t: 0 };
   });
 }
 
-export function loadProgress() {
+export function loadProgress(key = STORAGE_KEY) {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(key);
     if (saved) return normalizeProgress(JSON.parse(saved)) || {};
 
-    // One-time migration from older storage formats.
-    for (const key of LEGACY_KEYS) {
-      const legacy = localStorage.getItem(key);
+    // One-time migration from older storage formats (guest storage only).
+    if (key !== STORAGE_KEY) return {};
+    for (const legacyKey of LEGACY_KEYS) {
+      const legacy = localStorage.getItem(legacyKey);
       if (!legacy) continue;
       const progress = normalizeProgress(JSON.parse(legacy));
       if (progress) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-        localStorage.removeItem(key);
+        localStorage.removeItem(legacyKey);
         return progress;
       }
     }
@@ -69,18 +86,18 @@ export function loadProgress() {
   return {};
 }
 
-export function saveProgress(problems) {
+export function saveProgress(problems, key = STORAGE_KEY) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(extractProgress(problems)));
+    localStorage.setItem(key, JSON.stringify(extractProgress(problems)));
   } catch (e) {
     console.error('Failed to save progress to localStorage:', e);
   }
 }
 
-export function clearProgress() {
+export function clearProgress(key = STORAGE_KEY) {
   try {
-    localStorage.removeItem(STORAGE_KEY);
-    LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
+    localStorage.removeItem(key);
+    if (key === STORAGE_KEY) LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
   } catch (e) {
     console.error('Failed to clear progress:', e);
   }

@@ -17,7 +17,8 @@ vi.mock('./components/workspace/CodeEditor.jsx', () => ({
 }));
 
 vi.mock('./data/problemsData.js', () => {
-  const make = (sheet, prefix, id, day, topic, difficulty) => ({
+  const SHARED_URL = 'https://leetcode.com/problems/shared-problem/';
+  const make = (sheet, prefix, id, day, topic, difficulty, url) => ({
     uid: `${prefix}-${id}`,
     id,
     sheet,
@@ -25,18 +26,20 @@ vi.mock('./data/problemsData.js', () => {
     topic,
     title: `${prefix} problem ${id}`,
     difficulty,
-    url: `https://example.com/${prefix}/${id}`,
+    url: url ?? `https://example.com/${prefix}/${id}`,
     done: false,
     notes: ''
   });
   return {
     INITIAL_PROBLEMS: [
       make('LeetCode 150', 'lc150', 1, 1, 'Arrays', 'Easy'),
-      make('LeetCode 150', 'lc150', 2, 1, 'Arrays', 'Medium'),
+      make('LeetCode 150', 'lc150', 2, 1, 'Arrays', 'Medium', SHARED_URL),
       make('LeetCode 150', 'lc150', 3, 3, 'Hashing', 'Hard'),
       make('Striver SDE Sheet', 'striver', 1, 1, 'Arrays', 'Medium'),
       make('Love Babbar 450', 'babbar', 1, 1, 'Strings', 'Easy'),
-      make('Striver A2Z Sheet', 'a2z', 1, 1, 'Learn the basics', 'Easy')
+      make('Striver A2Z Sheet', 'a2z', 1, 1, 'Learn the basics', 'Easy'),
+      // The same problem as "lc150 problem 2" (same link), listed in another sheet.
+      make('NeetCode 150', 'neetcode', 1, 1, 'Arrays', 'Medium', SHARED_URL)
     ]
   };
 });
@@ -73,7 +76,8 @@ describe('App', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    expect(saved).toEqual({ [firstProblem.uid]: { done: true, notes: '' } });
+    expect(saved[firstProblem.uid]).toMatchObject({ done: true, notes: '' });
+    expect(saved[firstProblem.uid].t).toBeGreaterThan(0);
   });
 
   it('restores progress saved by a previous session', () => {
@@ -95,7 +99,7 @@ describe('App', () => {
     expect(screen.queryByText('No matching problems found')).not.toBeInTheDocument();
   });
 
-  it('asks for confirmation before resetting, and Escape cancels', () => {
+  it('asks for confirmation before resetting, and Escape cancels', async () => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ [firstProblem.uid]: { done: true, notes: '' } })
@@ -111,10 +115,16 @@ describe('App', () => {
     fireEvent.click(screen.getByLabelText('Reset all progress'));
     fireEvent.click(screen.getByText('Reset everything'));
     expect(screen.getByText(solvedLabel(0))).toBeInTheDocument();
-    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    // Cleared entries are kept as tombstones (so a reset can sync), but nothing is solved.
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      expect(Object.values(stored).every((e) => !e.done && !e.notes)).toBe(true);
+    });
   });
 
   it('opens the random problem modal and marks the pick solved', () => {
+    // Pick the first unsolved problem, which has no copies in other sheets.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     render(<App />);
     fireEvent.click(screen.getByTitle('Pick a random unsolved problem'));
     const dialog = screen.getByRole('dialog');
@@ -122,6 +132,49 @@ describe('App', () => {
     fireEvent.click(within(dialog).getByText('Mark Solved'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText(solvedLabel(1))).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
+  it('ticks a problem in every sheet that has it, unless that is switched off', async () => {
+    const shared = 'lc150 problem 2';
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('Expand LeetCode 150 Day 1'));
+    const toggle = () =>
+      screen
+        .getAllByLabelText(new RegExp(`Mark "${shared}" as`))
+        .find((el) => el.hasAttribute('aria-pressed'));
+
+    fireEvent.click(toggle());
+    expect(screen.getByText(solvedLabel(2))).toBeInTheDocument();
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      expect(stored['lc150-2'].done && stored['neetcode-1'].done).toBe(true);
+    });
+
+    fireEvent.click(toggle());
+    expect(screen.getByText(solvedLabel(0))).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Solved in every sheet' }));
+    expect(localStorage.getItem('dsa_link_solved')).toBe('0');
+    fireEvent.click(toggle());
+    expect(screen.getByText(solvedLabel(1))).toBeInTheDocument();
+  });
+
+  it('lists problems shared by several sheets and ticks every copy', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('link', { name: 'Common problems' }));
+    expect(window.location.hash).toBe('#/common');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Common problems');
+
+    const list = screen.getByRole('list', { name: 'Common problems' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(within(list).getByText('lc150 problem 2')).toBeInTheDocument();
+    expect(within(list).queryByText('a2z problem 1')).not.toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent('×2');
+
+    fireEvent.click(within(list).getByLabelText('Mark "lc150 problem 2" as solved'));
+    expect(screen.getByText(solvedLabel(2))).toBeInTheDocument();
+    expect(within(list).getByLabelText('Mark "lc150 problem 2" as unsolved')).toBeInTheDocument();
   });
 
   it('starts every day/step collapsed and expands them on click', () => {

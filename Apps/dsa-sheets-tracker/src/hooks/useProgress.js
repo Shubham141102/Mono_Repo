@@ -1,41 +1,60 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { INITIAL_PROBLEMS } from '../data/problemsData.js';
-import { applyProgress, clearProgress, loadProgress, saveProgress } from '../lib/progress.js';
+import {
+  STORAGE_KEY,
+  applyProgress,
+  extractProgress,
+  loadProgress,
+  saveProgress
+} from '../lib/progress.js';
 
 const SAVE_DEBOUNCE_MS = 400;
 const KNOWN_UIDS = new Set(INITIAL_PROBLEMS.map((p) => p.uid));
 
 /**
- * Owns the problem list and its persistence. Writes are debounced and flushed
- * when the tab is hidden or closed, so typing notes doesn't hammer localStorage.
+ * Owns the problem list and its persistence for one storage key (guest or a user).
+ * Writes are debounced and flushed when the tab is hidden or closed, or when the key
+ * changes (switching accounts), so nothing typed is lost. Every change records its time
+ * (`t`) so cloud sync can tell which device's edit is newest.
+ *
+ * `linkedUids(uid)` (optional) returns the copies of a problem in other sheets. When given,
+ * solving or unsolving a problem applies to every copy, and a problem counts as solved if
+ * any copy is (see withLinkedDone).
  */
-export function useProgress() {
-  const [problems, setProblems] = useState(() => applyProgress(INITIAL_PROBLEMS, loadProgress()));
+export function useProgress(storageKey = STORAGE_KEY, { linkedUids = null } = {}) {
+  const [loadedKey, setLoadedKey] = useState(storageKey);
+  const [problems, setProblems] = useState(() =>
+    applyProgress(INITIAL_PROBLEMS, loadProgress(storageKey))
+  );
+
+  // Switching account: load that account's progress (React's "adjust state on prop change").
+  if (loadedKey !== storageKey) {
+    setLoadedKey(storageKey);
+    setProblems(applyProgress(INITIAL_PROBLEMS, loadProgress(storageKey)));
+  }
 
   const latestRef = useRef(problems);
+  const pendingRef = useRef(null); // { key, problems } waiting to be written
   const timerRef = useRef(null);
-  const skipSaveRef = useRef(false);
+
+  const flush = useCallback(() => {
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (pending) saveProgress(pending.problems, pending.key);
+  }, []);
 
   useEffect(() => {
     latestRef.current = problems;
-    if (skipSaveRef.current) {
-      skipSaveRef.current = false;
-      return;
-    }
+    // A save still pending for another account is written to that account first.
+    if (pendingRef.current && pendingRef.current.key !== loadedKey) flush();
+    pendingRef.current = { key: loadedKey, problems };
     clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      saveProgress(problems);
-    }, SAVE_DEBOUNCE_MS);
-  }, [problems]);
+    timerRef.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
+  }, [problems, loadedKey, flush]);
 
   useEffect(() => {
-    const flush = () => {
-      if (!timerRef.current) return;
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-      saveProgress(latestRef.current);
-    };
     const onVisibility = () => document.visibilityState === 'hidden' && flush();
     window.addEventListener('beforeunload', flush);
     document.addEventListener('visibilitychange', onVisibility);
@@ -44,24 +63,52 @@ export function useProgress() {
       window.removeEventListener('beforeunload', flush);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [flush]);
 
   const updateWhere = useCallback((predicate, patch) => {
-    setProblems((prev) => prev.map((p) => (predicate(p) ? { ...p, ...patch } : p)));
+    const t = Date.now();
+    setProblems((prev) => prev.map((p) => (predicate(p) ? { ...p, ...patch, t } : p)));
   }, []);
 
-  const toggleDone = useCallback((uid) => {
-    setProblems((prev) => prev.map((p) => (p.uid === uid ? { ...p, done: !p.done } : p)));
-  }, []);
-
-  const setDone = useCallback(
-    (uid, done) => updateWhere((p) => p.uid === uid, { done }),
-    [updateWhere]
+  const expand = useCallback(
+    (uids) => (linkedUids ? new Set(uids.flatMap((uid) => linkedUids(uid))) : new Set(uids)),
+    [linkedUids]
   );
 
+  /** Sets `done` on the given problems (and their copies), touching only real changes. */
+  const setDoneFor = useCallback(
+    (uids, done) => {
+      const targets = expand(uids);
+      const t = Date.now();
+      setProblems((prev) =>
+        prev.map((p) => (targets.has(p.uid) && p.done !== done ? { ...p, done, t } : p))
+      );
+    },
+    [expand]
+  );
+
+  const toggleDone = useCallback(
+    (uid) => {
+      const targets = expand([uid]);
+      const t = Date.now();
+      setProblems((prev) => {
+        // Solved if any copy is solved, so toggling it unsolves every copy.
+        const done = !prev.some((p) => targets.has(p.uid) && p.done);
+        return prev.map((p) => (targets.has(p.uid) && p.done !== done ? { ...p, done, t } : p));
+      });
+    },
+    [expand]
+  );
+
+  const setDone = useCallback((uid, done) => setDoneFor([uid], done), [setDoneFor]);
+
   const setSectionDone = useCallback(
-    (sheet, day, done) => updateWhere((p) => p.sheet === sheet && p.day === day, { done }),
-    [updateWhere]
+    (sheet, day, done) =>
+      setDoneFor(
+        INITIAL_PROBLEMS.filter((p) => p.sheet === sheet && p.day === day).map((p) => p.uid),
+        done
+      ),
+    [setDoneFor]
   );
 
   const updateNote = useCallback(
@@ -74,25 +121,49 @@ export function useProgress() {
     const entries = Object.keys(progress);
     const matched = entries.filter((uid) => KNOWN_UIDS.has(uid)).length;
     if (entries.length > 0 && matched === 0) return null;
-    setProblems(applyProgress(INITIAL_PROBLEMS, progress));
+    // Imported entries count as changed now, so they sync to the account.
+    const t = Date.now();
+    const stamped = Object.fromEntries(
+      Object.entries(progress).map(([uid, e]) => [uid, { ...e, t }])
+    );
+    setProblems((prev) =>
+      applyProgress(INITIAL_PROBLEMS, {
+        // Problems not in the file are cleared (tombstoned) so other devices clear them too.
+        ...Object.fromEntries(
+          prev.filter((p) => p.done || p.notes).map((p) => [p.uid, { done: false, notes: '', t }])
+        ),
+        ...stamped
+      })
+    );
     return { matched, skipped: entries.length - matched };
   }, []);
 
+  /** Clears every problem. Cleared entries are kept as tombstones so the reset syncs. */
   const resetAll = useCallback(() => {
-    clearTimeout(timerRef.current);
-    timerRef.current = null;
-    skipSaveRef.current = true;
-    clearProgress();
-    setProblems(applyProgress(INITIAL_PROBLEMS, {}));
+    const t = Date.now();
+    setProblems((prev) =>
+      prev.map((p) => (p.done || p.notes ? { ...p, done: false, notes: '', t } : p))
+    );
   }, []);
+
+  /** Replace progress without marking anything as changed (used by cloud sync). */
+  const replaceProgress = useCallback((progressMap) => {
+    setProblems(applyProgress(INITIAL_PROBLEMS, progressMap));
+  }, []);
+
+  /** Current progress as a map (latest values, even before React re-renders). */
+  const getProgressMap = useCallback(() => extractProgress(latestRef.current), []);
 
   return {
     problems,
     toggleDone,
     setDone,
+    setDoneFor,
     setSectionDone,
     updateNote,
     importProgress,
-    resetAll
+    resetAll,
+    replaceProgress,
+    getProgressMap
   };
 }

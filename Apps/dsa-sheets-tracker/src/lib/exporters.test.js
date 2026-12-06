@@ -35,7 +35,7 @@ describe('buildJsonExport', () => {
     expect(out).toMatchObject({ version: EXPORT_VERSION, exportedAt: '2026-01-01T00:00:00.000Z' });
     expect(out.workspaces).toEqual({});
     expect(normalizeProgress(JSON.parse(JSON.stringify(out)))).toEqual({
-      'x-1': { done: true, notes: '=HYPERLINK("evil")' }
+      'x-1': { done: true, notes: '=HYPERLINK("evil")', t: 0 }
     });
   });
 });
