@@ -93,3 +93,56 @@ export async function pushWorkspace(sb, userId, uid, ws) {
 export async function deleteRemoteWorkspace(sb, uid) {
   check(await sb.from('workspaces').delete().eq('uid', uid));
 }
+
+/** The user's saved links as { [id]: resource } (tombstones included). */
+export async function fetchRemoteResources(sb) {
+  const rows = await selectAll(() =>
+    sb
+      .from('resources')
+      .select('id, url, title, category, note, deleted, created_at, updated_at')
+      .order('id')
+  );
+  return Object.fromEntries(
+    rows.map((r) => [
+      r.id,
+      {
+        id: r.id,
+        url: r.url ?? '',
+        title: r.title ?? '',
+        category: r.category ?? 'other',
+        note: r.note ?? '',
+        deleted: r.deleted === true,
+        createdAt: toMs(r.created_at),
+        t: toMs(r.updated_at)
+      }
+    ])
+  );
+}
+
+/** Upserts saved links (and tombstones). */
+export async function pushResources(sb, userId, resources) {
+  for (const part of chunks(resources, UPSERT_CHUNK)) {
+    check(
+      await sb.from('resources').upsert(
+        part.map((r) => ({
+          user_id: userId,
+          id: r.id,
+          url: r.deleted ? '' : r.url,
+          title: r.deleted ? '' : r.title,
+          category: r.category,
+          note: r.deleted ? '' : r.note,
+          deleted: r.deleted === true,
+          created_at: toIso(r.createdAt || r.t),
+          updated_at: toIso(r.t)
+        })),
+        { onConflict: 'user_id,id' }
+      )
+    );
+  }
+}
+
+/** True when the error means the resources table hasn't been created yet (old schema). */
+export const isMissingTable = (error) =>
+  error?.code === 'PGRST205' ||
+  error?.code === '42P01' ||
+  /could not find the table|relation .* does not exist/i.test(error?.message ?? '');

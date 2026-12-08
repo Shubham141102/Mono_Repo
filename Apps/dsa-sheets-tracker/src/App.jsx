@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ALL_SHEETS, COMMON_VIEW, SHEET, configFor } from './constants/sheets.js';
+import { ALL_SHEETS, COMMON_VIEW, RESOURCES_VIEW, SHEET, configFor } from './constants/sheets.js';
 import { useProgress } from './hooks/useProgress.js';
 import { useAuth } from './hooks/useAuth.js';
 import { useAccount } from './hooks/useAccount.js';
@@ -8,8 +8,15 @@ import { useTheme } from './hooks/useTheme.js';
 import { useWorkspaceIndex } from './hooks/useWorkspaceIndex.js';
 import { useToast } from './hooks/useToast.js';
 import { useLinkSolved } from './hooks/useLinkSolved.js';
+import { useResources } from './hooks/useResources.js';
 import { INITIAL_PROBLEMS } from './data/problemsData.js';
 import { normalizeProgress, storageKeyFor } from './lib/progress.js';
+import {
+  adoptResources,
+  liveResources,
+  resourcesKeyFor,
+  sanitizeResources
+} from './lib/resources.js';
 import { buildCrossSheetIndex, describeGroups, withLinkedDone } from './lib/crossSheet.js';
 import {
   clearAllWorkspaces,
@@ -44,6 +51,7 @@ import WorkspacePage from './components/workspace/WorkspacePage.jsx';
 import AuthDialog from './components/auth/AuthDialog.jsx';
 import AccountPanel from './components/auth/AccountPanel.jsx';
 import CommonProblemsView from './components/CommonProblemsView.jsx';
+import ResourcesView from './components/ResourcesView.jsx';
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -96,13 +104,25 @@ export default function App() {
   const { message: toastMessage, showToast } = useToast();
   const { theme, toggleTheme } = useTheme();
   const { writtenUids, setWritten, reloadWritten } = useWorkspaceIndex(userId);
+  const {
+    resourceMap,
+    add: addResource,
+    update: updateResource,
+    remove: removeResource,
+    replaceResources,
+    getResourceMap
+  } = useResources(resourcesKeyFor(userId));
+  const resources = useMemo(() => liveResources(resourceMap), [resourceMap]);
   const account = useAccount({
     auth,
     problems: storedProblems,
     getProgressMap,
     replaceProgress,
     reloadWritten,
-    showToast
+    showToast,
+    resources: resourceMap,
+    getResourceMap,
+    replaceResources
   });
   const [authOpen, setAuthOpen] = useState(false);
   if (authOpen && userId) setAuthOpen(false);
@@ -252,13 +272,17 @@ export default function App() {
       console.error('Could not read workspaces for backup:', e);
       workspacesFailed = true;
     }
-    const payload = buildJsonExport(storedProblems, { workspaces });
+    const payload = buildJsonExport(storedProblems, { workspaces, resources });
     downloadFile(JSON.stringify(payload, null, 2), 'application/json', 'json');
     const count = Object.keys(workspaces).length;
+    const extras = [
+      count && `${count} solution workspace${count === 1 ? '' : 's'}`,
+      resources.length && `${resources.length} saved link${resources.length === 1 ? '' : 's'}`
+    ].filter(Boolean);
     showToast(
       workspacesFailed
         ? 'Backup saved without solutions: browser storage is unavailable'
-        : `Exported progress${count ? ` and ${count} solution workspace${count === 1 ? '' : 's'}` : ''}`
+        : `Exported progress${extras.length ? ` and ${extras.join(' and ')}` : ''}`
     );
   };
 
@@ -276,9 +300,21 @@ export default function App() {
         showToast('Invalid backup file format.');
         return;
       }
+      // Saved links: added unless one with the same address is already saved.
+      let links = 0;
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.resources) {
+        const adopted = adoptResources(getResourceMap(), sanitizeResources(data.resources));
+        links = adopted.added;
+        if (links) replaceResources(adopted.resources);
+      }
+      const linksText = links ? ` and ${links} saved link${links === 1 ? '' : 's'}` : '';
       const result = importProgress(progress);
       if (!result) {
-        showToast('No problems in this file match the current sheets.');
+        showToast(
+          links
+            ? `Imported ${links} saved link${links === 1 ? '' : 's'}; no problems in this file match the current sheets.`
+            : 'No problems in this file match the current sheets.'
+        );
         return;
       }
       let solutions = 0;
@@ -294,6 +330,7 @@ export default function App() {
       showToast(
         `Imported progress for ${matched} problem${matched === 1 ? '' : 's'}` +
           (solutions ? ` and ${solutions} solution workspace${solutions === 1 ? '' : 's'}` : '') +
+          linksText +
           (skipped > 0 ? ` (${skipped} unknown skipped)` : '')
       );
     } catch {
@@ -358,8 +395,14 @@ export default function App() {
           title="Move your guest work into your account?"
           message={`This browser has work from before you signed in (${account.guestOffer.progressCount} problem${
             account.guestOffer.progressCount === 1 ? '' : 's'
-          } and ${account.guestOffer.workspaceCount} workspace${
+          }, ${account.guestOffer.workspaceCount} workspace${
             account.guestOffer.workspaceCount === 1 ? '' : 's'
+          }${
+            account.guestOffer.resourceCount
+              ? ` and ${account.guestOffer.resourceCount} saved link${
+                  account.guestOffer.resourceCount === 1 ? '' : 's'
+                }`
+              : ''
           }). Move it into your account so it is saved and syncs to your other devices? Nothing already in your account is overwritten.`}
           confirmLabel="Move it"
           cancelLabel="Keep separate"
@@ -381,6 +424,7 @@ export default function App() {
         onReset={() => setConfirmingReset(true)}
         linkSolved={linkSolved}
         onLinkSolvedChange={setLinkSolved}
+        resourceCount={resources.length}
         account={
           auth.enabled ? (
             <AccountPanel
@@ -424,6 +468,17 @@ export default function App() {
             </button>
           </div>
         )
+      ) : activeSheet === RESOURCES_VIEW ? (
+        <ResourcesView
+          resources={resources}
+          onAdd={addResource}
+          onUpdate={updateResource}
+          onRemove={removeResource}
+          onOpenMenu={() => setSidebarOpen(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          showToast={showToast}
+        />
       ) : activeSheet === COMMON_VIEW ? (
         <CommonProblemsView
           items={COMMON_ITEMS}

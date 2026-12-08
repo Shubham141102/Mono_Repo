@@ -177,6 +177,125 @@ describe('App', () => {
     expect(within(list).getByLabelText('Mark "lc150 problem 2" as unsolved')).toBeInTheDocument();
   });
 
+  describe('resources', () => {
+    const addLink = (url, title = '') => {
+      const form = screen.getByRole('form', { name: 'Add a link' });
+      fireEvent.change(within(form).getByLabelText('Link'), { target: { value: url } });
+      fireEvent.change(within(form).getByLabelText('Title (optional)'), {
+        target: { value: title }
+      });
+      fireEvent.click(within(form).getByRole('button', { name: 'Add link' }));
+    };
+
+    it('opens from the sidebar, saves links by category and remembers them', () => {
+      const { unmount } = render(<App />);
+      fireEvent.click(screen.getByRole('link', { name: /^Resources/ }));
+      expect(window.location.hash).toBe('#/resources');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Resources');
+      expect(screen.getByText('No saved links yet')).toBeInTheDocument();
+
+      addLink('leetcode.com');
+      addLink('https://example.com/notes/Graph_Theory.pdf');
+      addLink('youtube.com/watch?v=abc', 'DP playlist');
+
+      const platforms = screen.getByRole('list', { name: 'Platforms' });
+      const link = within(platforms).getByRole('link', { name: /leetcode\.com/ });
+      expect(link).toHaveAttribute('href', 'https://leetcode.com/');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(
+        within(screen.getByRole('list', { name: 'PDFs & notes' })).getByText('Graph Theory')
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByRole('list', { name: 'Videos' })).getByText('DP playlist')
+      ).toBeInTheDocument();
+      expect(screen.getByText('3 saved links')).toBeInTheDocument();
+
+      unmount();
+      window.location.hash = '#/resources';
+      render(<App />);
+      expect(screen.getByText('DP playlist')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Resources 3 saved links/ })).toBeInTheDocument();
+    });
+
+    it('refuses unsafe or duplicate links with a message', () => {
+      window.location.hash = '#/resources';
+      render(<App />);
+      addLink('javascript:alert(1)');
+      expect(screen.getByRole('alert')).toHaveTextContent(/http/);
+      expect(screen.getByText('No saved links yet')).toBeInTheDocument();
+
+      addLink('https://leetcode.com/', 'LC');
+      addLink('leetcode.com');
+      expect(screen.getByRole('alert')).toHaveTextContent('Already saved as “LC”');
+    });
+
+    it('edits, filters and deletes links', () => {
+      window.location.hash = '#/resources';
+      render(<App />);
+      addLink('codeforces.com', 'CF');
+      addLink('youtube.com/watch?v=1', 'Video one');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit CF' }));
+      const dialog = screen.getByRole('dialog', { name: 'Edit link' });
+      fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Codeforces' } });
+      fireEvent.change(within(dialog).getByLabelText('Note (optional)'), {
+        target: { value: 'Div 2 practice' }
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByText('Div 2 practice')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Videos/ }));
+      expect(screen.queryByText('Codeforces')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+      fireEvent.change(screen.getByLabelText('Search links'), { target: { value: 'div 2' } });
+      expect(screen.getByText('Codeforces')).toBeInTheDocument();
+      expect(screen.queryByText('Video one')).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Search links'), { target: { value: '' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete Codeforces' }));
+      fireEvent.click(
+        within(screen.getByRole('dialog', { name: 'Delete this link?' })).getByRole('button', {
+          name: 'Delete'
+        })
+      );
+      expect(screen.queryByText('Codeforces')).not.toBeInTheDocument();
+      expect(screen.getByText('1 saved link')).toBeInTheDocument();
+    });
+
+    it('restores links from a backup file without duplicating saved ones', async () => {
+      window.location.hash = '#/resources';
+      render(<App />);
+      addLink('leetcode.com', 'Mine');
+      const backup = {
+        version: 5,
+        progress: { [firstProblem.uid]: { done: true, notes: '', t: 1 } },
+        resources: [
+          { id: 'r1', url: 'https://leetcode.com/', title: 'Dup', category: 'platform', t: 1 },
+          {
+            id: 'r2',
+            url: 'https://cses.fi/problemset/',
+            title: 'CSES',
+            category: 'platform',
+            t: 2
+          },
+          { id: 'r3', url: 'javascript:alert(1)', title: 'Evil', category: 'other', t: 3 }
+        ]
+      };
+      const file = new File([JSON.stringify(backup)], 'backup.json', { type: 'application/json' });
+      // jsdom's File has no text(); the browser's does.
+      file.text = () => Promise.resolve(JSON.stringify(backup));
+      fireEvent.change(screen.getByTestId('import-input'), { target: { files: [file] } });
+
+      expect(await screen.findByText('CSES')).toBeInTheDocument();
+      expect(screen.getByText('Mine')).toBeInTheDocument();
+      expect(screen.queryByText('Dup')).not.toBeInTheDocument();
+      expect(screen.queryByText('Evil')).not.toBeInTheDocument();
+      expect(screen.getByText(/and 1 saved link/)).toBeInTheDocument();
+    });
+  });
+
   it('starts every day/step collapsed and expands them on click', () => {
     render(<App />);
     for (const name of [

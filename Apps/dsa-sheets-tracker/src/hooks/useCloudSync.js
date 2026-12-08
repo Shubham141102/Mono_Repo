@@ -3,12 +3,16 @@ import { getSupabase } from '../lib/supabaseClient.js';
 import {
   deleteRemoteWorkspace,
   fetchRemoteProgress,
+  fetchRemoteResources,
   fetchRemoteWorkspaceIndex,
   fetchRemoteWorkspaces,
+  isMissingTable,
   pushProgress,
+  pushResources,
   pushWorkspace
 } from '../lib/cloud.js';
 import { mergeProgress, planWorkspaceSync } from '../lib/sync.js';
+import { mergeResources, sanitizeResources } from '../lib/resources.js';
 import {
   deleteWorkspace,
   importWorkspaces,
@@ -17,12 +21,18 @@ import {
 } from '../lib/workspaceStore.js';
 
 const PROGRESS_PUSH_DELAY = 1500;
+const RESOURCES_PUSH_DELAY = 1000;
 const WORKSPACE_PUSH_DELAY = 1200;
 const REFOCUS_SYNC_MIN_GAP = 60_000;
 const PERIODIC_SYNC = 5 * 60_000;
 
 const metaKey = (userId) => `dsa_sync_meta:${userId}`;
-const emptyMeta = () => ({ progressPushedAt: 0, wsSyncedAt: 0, pendingDeletes: [] });
+const emptyMeta = () => ({
+  progressPushedAt: 0,
+  resourcesPushedAt: 0,
+  wsSyncedAt: 0,
+  pendingDeletes: []
+});
 
 export function readSyncMeta(userId) {
   try {
@@ -53,11 +63,18 @@ const sameProgress = (a, b) => {
   );
 };
 
+const sameResources = (a, b) => {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => b[k] && a[k].t === b[k].t);
+};
+
 const failureStatus = () =>
   typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error';
 
 /**
- * Keeps the signed-in user's progress and workspaces in sync with the cloud.
+ * Keeps the signed-in user's progress, workspaces and saved links in sync with the cloud.
+ * Links are optional (`getResourceMap`/`replaceResources`); if the database predates the
+ * resources table, they stay on this device and everything else still syncs.
  *
  * status: 'off' (signed out) | 'syncing' | 'synced' | 'offline' | 'error'
  */
@@ -67,7 +84,10 @@ export function useCloudSync({
   problems,
   getProgressMap,
   replaceProgress,
-  onWorkspacesChanged
+  onWorkspacesChanged,
+  resources = null,
+  getResourceMap = null,
+  replaceResources = null
 }) {
   const [status, setStatus] = useState(userId ? 'syncing' : 'off');
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
@@ -81,13 +101,22 @@ export function useCloudSync({
 
   const fns = useRef({});
   useEffect(() => {
-    fns.current = { getProgressMap, replaceProgress, onWorkspacesChanged };
+    fns.current = {
+      getProgressMap,
+      replaceProgress,
+      onWorkspacesChanged,
+      getResourceMap,
+      replaceResources
+    };
   });
 
   const runningRef = useRef(false);
   const rerunRef = useRef(false);
   const initialDoneRef = useRef(false);
   const watermarkRef = useRef(0);
+  const resWatermarkRef = useRef(0);
+  const resourcesUnavailableRef = useRef(false);
+  const resTimerRef = useRef(null);
   const lastFullSyncRef = useRef(0);
   const wsQueueRef = useRef(new Map());
   const wsTimerRef = useRef(null);
@@ -139,6 +168,27 @@ export function useCloudSync({
       meta.wsSyncedAt = Date.now();
       writeSyncMeta(userId, meta);
       if (plan.pull.length || plan.deleteLocal.length) fns.current.onWorkspacesChanged?.();
+
+      // Saved links: newest change per link wins (deletions included).
+      if (fns.current.getResourceMap && !resourcesUnavailableRef.current) {
+        try {
+          const remoteRes = sanitizeResources(await fetchRemoteResources(sb));
+          const localRes = fns.current.getResourceMap();
+          const res = mergeResources(localRes, remoteRes);
+          const newestRes = Math.max(0, ...Object.values(res.merged).map((r) => r.t || 0));
+          resWatermarkRef.current = Math.max(resWatermarkRef.current, newestRes);
+          if (!sameResources(res.merged, localRes)) fns.current.replaceResources(res.merged);
+          if (res.toPush.length) await pushResources(sb, userId, res.toPush);
+          meta.resourcesPushedAt = resWatermarkRef.current;
+          writeSyncMeta(userId, meta);
+        } catch (e) {
+          if (!isMissingTable(e)) throw e;
+          resourcesUnavailableRef.current = true;
+          console.warn(
+            'Saved links are not syncing: the "resources" table is missing. Run supabase/schema.sql again.'
+          );
+        }
+      }
 
       initialDoneRef.current = true;
       lastFullSyncRef.current = Date.now();
@@ -219,17 +269,53 @@ export function useCloudSync({
     }
   }, [userId]);
 
+  // ---- Upload changed links
+  const flushResources = useCallback(async () => {
+    clearTimeout(resTimerRef.current);
+    resTimerRef.current = null;
+    const getMap = fns.current.getResourceMap;
+    if (!userId || !initialDoneRef.current || !getMap || resourcesUnavailableRef.current) {
+      return true;
+    }
+    const since = resWatermarkRef.current;
+    const changed = Object.values(getMap()).filter((r) => (r.t || 0) > since);
+    if (!changed.length) return true;
+    try {
+      const sb = await getSupabase();
+      await pushResources(sb, userId, changed);
+      resWatermarkRef.current = Math.max(since, ...changed.map((r) => r.t));
+      writeSyncMeta(userId, {
+        ...readSyncMeta(userId),
+        resourcesPushedAt: resWatermarkRef.current
+      });
+      setStatus('synced');
+      setLastSyncedAt(Date.now());
+      return true;
+    } catch (e) {
+      if (isMissingTable(e)) {
+        resourcesUnavailableRef.current = true;
+        return true;
+      }
+      console.error('Could not upload saved links:', e);
+      setStatus(failureStatus());
+      return false;
+    }
+  }, [userId]);
+
   /** Upload everything pending now (e.g. before signing out). Resolves to true on success. */
   const flushAll = useCallback(async () => {
-    const [a, b] = await Promise.all([flushProgress(), flushWorkspaces()]);
-    return a && b;
-  }, [flushProgress, flushWorkspaces]);
+    const results = await Promise.all([flushProgress(), flushWorkspaces(), flushResources()]);
+    return results.every(Boolean);
+  }, [flushProgress, flushWorkspaces, flushResources]);
 
   // Start syncing when a user signs in (once `ready`); stop listening when they leave.
   useEffect(() => {
     if (!userId || !ready) return undefined;
     initialDoneRef.current = false;
-    watermarkRef.current = readSyncMeta(userId).progressPushedAt;
+    const startMeta = readSyncMeta(userId);
+    watermarkRef.current = startMeta.progressPushedAt;
+    resWatermarkRef.current = startMeta.resourcesPushedAt;
+    resourcesUnavailableRef.current = false;
     const queue = wsQueueRef.current;
     setWorkspaceSink((uid, ws) => {
       queue.set(uid, ws);
@@ -242,6 +328,7 @@ export function useCloudSync({
       setWorkspaceSink(null);
       clearTimeout(wsTimerRef.current);
       clearTimeout(progressTimerRef.current);
+      clearTimeout(resTimerRef.current);
     };
   }, [userId, ready, fullSync, flushWorkspaces]);
 
@@ -251,6 +338,13 @@ export function useCloudSync({
     clearTimeout(progressTimerRef.current);
     progressTimerRef.current = setTimeout(flushProgress, PROGRESS_PUSH_DELAY);
   }, [problems, userId, flushProgress]);
+
+  // Upload links shortly after each change.
+  useEffect(() => {
+    if (!userId || !initialDoneRef.current) return;
+    clearTimeout(resTimerRef.current);
+    resTimerRef.current = setTimeout(flushResources, RESOURCES_PUSH_DELAY);
+  }, [resources, userId, flushResources]);
 
   // Re-sync when coming back online, returning to the tab, and every few minutes.
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import {
+  BookMarked,
   Download,
   FileSpreadsheet,
   LayoutGrid,
@@ -9,7 +10,13 @@ import {
   Upload,
   X
 } from 'lucide-react';
-import { ALL_SHEETS, COMMON_VIEW, SHEET_CONFIG, SHEET_ORDER } from '../constants/sheets.js';
+import {
+  ALL_SHEETS,
+  COMMON_VIEW,
+  RESOURCES_VIEW,
+  SHEET_CONFIG,
+  SHEET_ORDER
+} from '../constants/sheets.js';
 import { hrefForSheet } from '../hooks/useAppRoute.js';
 
 const NAV_ITEM =
@@ -70,6 +77,7 @@ export default function Sidebar({
   onReset,
   linkSolved,
   onLinkSolvedChange,
+  resourceCount = 0,
   account = null
 }) {
   const fileInputRef = useRef(null);
@@ -160,6 +168,29 @@ export default function Sidebar({
               ∩
             </span>
             <span className="flex-1">Common problems</span>
+          </a>
+
+          <a
+            href={hrefForSheet(RESOURCES_VIEW)}
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate(RESOURCES_VIEW);
+            }}
+            aria-current={activeSheet === RESOURCES_VIEW ? 'page' : undefined}
+            className={`${NAV_ITEM} ${
+              activeSheet === RESOURCES_VIEW
+                ? 'bg-accent-soft text-strong'
+                : 'text-fg hover:bg-inset'
+            }`}
+          >
+            <BookMarked className="h-4 w-4" aria-hidden="true" />
+            <span className="flex-1">Resources</span>
+            {resourceCount > 0 && (
+              <span className="text-xs tabular-nums text-muted">
+                {resourceCount}
+                <span className="sr-only"> saved links</span>
+              </span>
+            )}
           </a>
 
           <div className="mt-4">

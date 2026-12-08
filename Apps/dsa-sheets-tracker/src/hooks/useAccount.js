@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { STORAGE_KEY, loadProgress } from '../lib/progress.js';
 import { adoptGuestProgress, hasGuestWork } from '../lib/sync.js';
 import { importWorkspaces, loadAllWorkspaces } from '../lib/workspaceStore.js';
+import { RESOURCES_KEY, adoptResources, liveResources, loadResources } from '../lib/resources.js';
 import { readSyncMeta, useCloudSync, writeSyncMeta } from './useCloudSync.js';
 
 const countWork = (progressMap) =>
@@ -20,7 +21,10 @@ export function useAccount({
   getProgressMap,
   replaceProgress,
   reloadWritten,
-  showToast
+  showToast,
+  resources = null,
+  getResourceMap = null,
+  replaceResources = null
 }) {
   const userId = auth.user?.id ?? null;
   // Which account the guest-work question has been settled for, and the pending offer.
@@ -36,6 +40,8 @@ export function useAccount({
         return;
       }
       const guestProgress = loadProgress(STORAGE_KEY);
+      const guestResources = getResourceMap ? loadResources(RESOURCES_KEY) : {};
+      const resourceCount = liveResources(guestResources).length;
       let guestWorkspaces = {};
       try {
         guestWorkspaces = await loadAllWorkspaces(null);
@@ -44,15 +50,17 @@ export function useAccount({
       }
       if (cancelled) return;
       const workspaceCount = Object.keys(guestWorkspaces).length;
-      if (hasGuestWork(guestProgress) || workspaceCount) {
+      if (hasGuestWork(guestProgress) || workspaceCount || resourceCount) {
         setGuest({
           settledFor: null,
           offer: {
             userId,
             progress: guestProgress,
             workspaces: guestWorkspaces,
+            resources: guestResources,
             progressCount: countWork(guestProgress),
-            workspaceCount
+            workspaceCount,
+            resourceCount
           }
         });
       } else {
@@ -63,7 +71,7 @@ export function useAccount({
     return () => {
       cancelled = true;
     };
-  }, [userId, guest.settledFor, guest.offer]);
+  }, [userId, guest.settledFor, guest.offer, getResourceMap]);
 
   const cloud = useCloudSync({
     userId,
@@ -71,7 +79,10 @@ export function useAccount({
     problems,
     getProgressMap,
     replaceProgress,
-    onWorkspacesChanged: reloadWritten
+    onWorkspacesChanged: reloadWritten,
+    resources,
+    getResourceMap,
+    replaceResources
   });
 
   const settle = useCallback(
@@ -88,6 +99,12 @@ export function useAccount({
     if (!offer || offer.userId !== userId) return;
     const { progress, added } = adoptGuestProgress(getProgressMap(), offer.progress);
     if (added) replaceProgress(progress);
+    let links = 0;
+    if (getResourceMap && offer.resources) {
+      const adopted = adoptResources(getResourceMap(), offer.resources);
+      links = adopted.added;
+      if (links) replaceResources(adopted.resources);
+    }
     let copied = 0;
     try {
       const existing = await loadAllWorkspaces();
@@ -106,10 +123,21 @@ export function useAccount({
     reloadWritten();
     showToast(
       `Moved ${added} problem${added === 1 ? '' : 's'}` +
-        (copied ? ` and ${copied} workspace${copied === 1 ? '' : 's'}` : '') +
+        (copied ? `, ${copied} workspace${copied === 1 ? '' : 's'}` : '') +
+        (links ? `, ${links} saved link${links === 1 ? '' : 's'}` : '') +
         ' into your account'
     );
-  }, [guest.offer, userId, getProgressMap, replaceProgress, reloadWritten, showToast, settle]);
+  }, [
+    guest.offer,
+    userId,
+    getProgressMap,
+    replaceProgress,
+    getResourceMap,
+    replaceResources,
+    reloadWritten,
+    showToast,
+    settle
+  ]);
 
   const keepGuestWorkSeparate = () => settle('kept');
 
