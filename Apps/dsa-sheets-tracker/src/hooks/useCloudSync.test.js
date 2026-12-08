@@ -6,20 +6,34 @@ import { readSyncMeta, useCloudSync } from './useCloudSync.js';
 
 // A tiny in-memory stand-in for the Supabase query builder (only what cloud.js uses).
 const fake = vi.hoisted(() => {
-  const db = { progress: [], workspaces: [], failDeletes: false };
+  const db = {
+    progress: [],
+    workspaces: [],
+    resources: [],
+    failDeletes: false,
+    noResources: false
+  };
+  const missingTable = () =>
+    Promise.resolve({
+      data: null,
+      error: { code: 'PGRST205', message: "Could not find the table 'public.resources'" }
+    });
   const result = (data) => Promise.resolve({ data, error: null });
   const client = {
     from(table) {
       const rows = () => db[table];
+      const key = table === 'resources' ? 'id' : 'uid';
+      const gone = table === 'resources' && db.noResources;
       const q = {
         select: () => q,
         order: () => q,
-        range: (from, to) => result(rows().slice(from, to + 1)),
+        range: (from, to) => (gone ? missingTable() : result(rows().slice(from, to + 1))),
         in: (col, values) => result(rows().filter((r) => values.includes(r[col]))),
         upsert: (input) => {
+          if (gone) return missingTable();
           for (const row of [].concat(input)) {
             db[table] = rows()
-              .filter((r) => r.uid !== row.uid)
+              .filter((r) => r[key] !== row[key])
               .concat(row);
           }
           return result(null);
@@ -54,28 +68,71 @@ const written = (idea, ms) => ({
 beforeEach(() => {
   fake.db.progress = [];
   fake.db.workspaces = [];
+  fake.db.resources = [];
   fake.db.failDeletes = false;
+  fake.db.noResources = false;
   setWorkspaceNamespace('u-test');
 });
 
-function setup(localProgress) {
+function setup(localProgress, localResources = {}) {
   let local = localProgress;
+  let links = localResources;
   const replaceProgress = vi.fn((map) => {
     local = map;
   });
+  const replaceResources = vi.fn((map) => {
+    links = map;
+  });
   const onWorkspacesChanged = vi.fn();
-  const hook = renderHook(() =>
-    useCloudSync({
-      userId: 'user-1',
-      ready: true,
-      problems: [],
-      getProgressMap: () => local,
-      replaceProgress,
-      onWorkspacesChanged
-    })
+  const hook = renderHook(
+    ({ resources }) =>
+      useCloudSync({
+        userId: 'user-1',
+        ready: true,
+        problems: [],
+        getProgressMap: () => local,
+        replaceProgress,
+        onWorkspacesChanged,
+        resources,
+        getResourceMap: () => links,
+        replaceResources
+      }),
+    { initialProps: { resources: links } }
   );
-  return { hook, replaceProgress, onWorkspacesChanged, getLocal: () => local };
+  const setLinks = (map) => {
+    links = map;
+    hook.rerender({ resources: map });
+  };
+  return {
+    hook,
+    replaceProgress,
+    onWorkspacesChanged,
+    getLocal: () => local,
+    getLinks: () => links,
+    setLinks
+  };
 }
+
+const link = (id, t, title = id) => ({
+  id,
+  url: `https://${id}.com/`,
+  title,
+  category: 'platform',
+  note: '',
+  createdAt: t,
+  t
+});
+const linkRow = (r) => ({
+  user_id: 'user-1',
+  id: r.id,
+  url: r.url,
+  title: r.title,
+  category: r.category,
+  note: r.note,
+  deleted: false,
+  created_at: iso(r.createdAt),
+  updated_at: iso(r.t)
+});
 
 describe('useCloudSync', () => {
   it('merges progress both ways: newer changes win on each side', async () => {
@@ -118,6 +175,44 @@ describe('useCloudSync', () => {
     await waitFor(() => expect(fake.db.workspaces.some((r) => r.uid === 'new-ws')).toBe(true), {
       timeout: 3000
     });
+    setWorkspaceNamespace(null);
+  });
+
+  it('syncs saved links both ways, deletions included', async () => {
+    fake.db.resources = [linkRow(link('phone', 300, 'From phone')), linkRow(link('shared', 100))];
+    const { hook, getLinks, setLinks } = setup(
+      {},
+      { laptop: link('laptop', 200), shared: link('shared', 400, 'Renamed on laptop') }
+    );
+
+    await waitFor(() => expect(hook.result.current.status).toBe('synced'));
+    expect(Object.keys(getLinks()).sort()).toEqual(['laptop', 'phone', 'shared']);
+    expect(getLinks().phone.title).toBe('From phone');
+    expect(fake.db.resources.find((r) => r.id === 'shared').title).toBe('Renamed on laptop');
+    expect(fake.db.resources.some((r) => r.id === 'laptop')).toBe(true);
+
+    // A deletion here uploads shortly after.
+    const next = { ...getLinks() };
+    next.laptop = { ...next.laptop, deleted: true, url: '', title: '', t: Date.now() };
+    act(() => setLinks(next));
+    await waitFor(
+      () => expect(fake.db.resources.find((r) => r.id === 'laptop').deleted).toBe(true),
+      { timeout: 3000 }
+    );
+    setWorkspaceNamespace(null);
+  });
+
+  it('keeps syncing everything else when the resources table does not exist yet', async () => {
+    fake.db.noResources = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fake.db.progress = [{ uid: 'b', done: true, notes: '', updated_at: iso(300) }];
+    const { hook, getLocal } = setup({}, { laptop: link('laptop', 200) });
+
+    await waitFor(() => expect(hook.result.current.status).toBe('synced'));
+    expect(getLocal().b.done).toBe(true);
+    expect(warn).toHaveBeenCalled();
+    await act(async () => expect(await hook.result.current.flushAll()).toBe(true));
+    warn.mockRestore();
     setWorkspaceNamespace(null);
   });
 

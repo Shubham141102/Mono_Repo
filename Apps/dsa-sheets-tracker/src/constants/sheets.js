@@ -3,6 +3,8 @@ import { INITIAL_PROBLEMS } from '../data/problemsData.js';
 export const ALL_SHEETS = 'All';
 /** Pseudo-sheet for the "Common problems" view (#/common). */
 export const COMMON_VIEW = 'Common';
+/** Pseudo-sheet for the saved links page (#/resources). */
+export const RESOURCES_VIEW = 'Resources';
 
 export const SHEET = Object.freeze({
   LC150: 'LeetCode 150',
@@ -199,16 +201,28 @@ export const COMMON_VIEW_CONFIG = {
   description: 'Problems that several sheets agree on, most widely included first.'
 };
 
-/** Config for a sheet id, including the combined "All" and "Common problems" views. */
+export const RESOURCES_VIEW_CONFIG = {
+  label: 'Resources',
+  shortLabel: 'Resources',
+  slug: 'resources',
+  monoClass: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+  tag: 'Your links',
+  description: 'Platforms, PDFs, videos and articles you want at hand.'
+};
+
+/** Config for a sheet id, including the "All", "Common problems" and "Resources" views. */
 export const configFor = (sheet) =>
   sheet === COMMON_VIEW
     ? COMMON_VIEW_CONFIG
-    : sheet === ALL_SHEETS
-      ? ALL_SHEETS_CONFIG
-      : (SHEET_CONFIG[sheet] ?? ALL_SHEETS_CONFIG);
+    : sheet === RESOURCES_VIEW
+      ? RESOURCES_VIEW_CONFIG
+      : sheet === ALL_SHEETS
+        ? ALL_SHEETS_CONFIG
+        : (SHEET_CONFIG[sheet] ?? ALL_SHEETS_CONFIG);
 
 export function sheetFromSlug(slug) {
   if (slug === COMMON_VIEW_CONFIG.slug) return COMMON_VIEW;
+  if (slug === RESOURCES_VIEW_CONFIG.slug) return RESOURCES_VIEW;
   return SHEET_ORDER.find((s) => SHEET_CONFIG[s].slug === slug) ?? ALL_SHEETS;
 }
 
